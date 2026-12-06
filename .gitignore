@@ -1,0 +1,9 @@
+.reference/
+.zcode/
+build/bin/
+frontend/wailsjs/
+*.exe
+*.dll
+*.syso
+.DS_Store
+Thumbs.db

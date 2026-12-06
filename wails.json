@@ -1,0 +1,17 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "fish-audio-wrapper",
+  "outputfilename": "fish-audio-wrapper",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "wailsjsdir": "./frontend",
+  "info": {
+    "companyName": "cadmium228",
+    "productName": "Fish.audio Wrapper",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright © 2026 cadmium228",
+    "comments": "Unofficial Fish Audio desktop client"
+  }
+}

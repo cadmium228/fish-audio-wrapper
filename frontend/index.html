@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="ru" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Настольная обёртка Fish Audio для синтеза речи с выбором голоса, модели и word-level таймингами.">
+  <meta name="theme-color" content="#f5f5f7">
+  <title>Fish.audio Wrapper</title>
+  <script>document.documentElement.classList.replace("no-js", "js");</script>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-audio-lines" viewBox="0 0 24 24">
+      <path d="M2 10v3m4-7v11m4-14v18m4-15v12m4-9v6m4-3v2"/>
+    </symbol>
+    <symbol id="icon-key" viewBox="0 0 24 24">
+      <path d="m15.5 7.5 3 3L22 7l-3-3-3.5 3.5Z"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>
+    </symbol>
+    <symbol id="icon-refresh" viewBox="0 0 24 24">
+      <path d="M20 11a8.1 8.1 0 0 0-15.5-2M4 4v5h5m-5 4a8.1 8.1 0 0 0 15.5 2m.5 5v-5h-5"/>
+    </symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+    </symbol>
+    <symbol id="icon-download" viewBox="0 0 24 24">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/>
+    </symbol>
+    <symbol id="icon-file-json" viewBox="0 0 24 24">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13c-1 0-1 1-1 2s0 2-1 2m5-4c1 0 1 1 1 2s0 2 1 2m3-4v4"/>
+    </symbol>
+    <symbol id="icon-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="icon-eye" viewBox="0 0 24 24">
+      <path d="M2.1 12a10.9 10.9 0 0 1 19.8 0 10.9 10.9 0 0 1-19.8 0"/><circle cx="12" cy="12" r="3"/>
+    </symbol>
+    <symbol id="icon-eye-off" viewBox="0 0 24 24">
+      <path d="m2 2 20 20M6.7 6.7A10.7 10.7 0 0 0 2.1 12a10.9 10.9 0 0 0 17.7 3.3M10.7 10.7a3 3 0 0 0 4.2 4.2M9.9 4.2A10.9 10.9 0 0 1 21.9 12a11.7 11.7 0 0 1-2.2 3.3"/>
+    </symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/>
+    </symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="10"/><path d="m8 12 2.5 2.5L16 9"/>
+    </symbol>
+    <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    </symbol>
+  </svg>
+
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand" aria-label="Fish.audio Wrapper">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="icon"><use href="#icon-audio-lines"/></svg>
+        </span>
+        <span class="brand-name">Fish.audio <span>Wrapper</span></span>
+      </div>
+      <div class="header-actions">
+        <div class="connection-status" id="connection-status" data-state="offline">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connection-label">Ключ не добавлен</span>
+        </div>
+        <button class="button button-secondary button-compact" id="open-api-dialog" type="button" data-requires-backend>
+          <svg class="icon" aria-hidden="true"><use href="#icon-key"/></svg>
+          <span>API-ключ</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="workspace" tabindex="-1">
+    <section class="workspace-heading" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">Синтез речи</h1>
+        <p>Текст, голос и точная подача через Fish Audio.</p>
+      </div>
+      <span class="local-note">Без автовоспроизведения</span>
+    </section>
+
+    <section class="bridge-error" id="bridge-error" role="alert" hidden>
+      <svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg>
+      <div>
+        <strong>Нет связи с backend</strong>
+        <p>Запустите приложение через Wails и перезагрузите окно. В обычном браузере рабочие функции недоступны.</p>
+      </div>
+    </section>
+
+    <form id="generate-form" novalidate>
+      <div class="composer-grid">
+        <section class="panel composer-panel" aria-labelledby="composer-title">
+          <div class="panel-heading">
+            <h2 id="composer-title"><label for="source-text">Текст для озвучки</label></h2>
+            <span class="character-count num" id="character-count">0 символов</span>
+          </div>
+          <div class="textarea-wrap">
+            <textarea id="source-text" name="text" rows="10" required aria-describedby="source-hint source-error" placeholder="Введите текст, который нужно озвучить…"></textarea>
+          </div>
+          <div class="field-meta">
+            <span class="field-hint" id="source-hint">Ctrl + Enter — создать аудио</span>
+            <span class="field-error" id="source-error" role="alert" hidden>Введите текст для озвучки.</span>
+          </div>
+
+          <details class="instructions" id="instructions-details">
+            <summary>
+              <span>
+                <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
+                Инструкции для модели
+              </span>
+              <span class="optional-label">Необязательно</span>
+            </summary>
+            <div class="instructions-body">
+              <label class="field-label" for="instructions">Как читать текст</label>
+              <textarea id="instructions" rows="3" aria-describedby="instructions-hint" placeholder="Например: спокойно и тепло, с короткими паузами"></textarea>
+              <p class="field-hint" id="instructions-hint">Добавим к тексту как <code>[инструкция]</code>. Поддержка синтаксиса зависит от выбранной модели.</p>
+            </div>
+          </details>
+
+          <div class="composer-actions">
+            <button class="button button-primary button-generate" id="generate-button" type="submit" data-requires-backend>
+              <svg class="icon button-icon" aria-hidden="true"><use href="#icon-audio-lines"/></svg>
+              <svg class="icon spinner" aria-hidden="true"><use href="#icon-refresh"/></svg>
+              <span>Создать аудио</span>
+            </button>
+            <button class="button button-secondary" id="cancel-button" type="button" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg>
+              <span>Отменить</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel settings-panel" aria-labelledby="settings-title">
+          <div class="panel-heading">
+            <h2 id="settings-title">Голос и модель</h2>
+            <span class="settings-caption">Без встроенного каталога</span>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="model-input">Модель</label>
+            <div class="input-with-action">
+              <input id="model-input" name="model" type="text" list="model-options" autocomplete="off" spellcheck="false" required aria-describedby="model-hint model-error" placeholder="Введите ID или обновите каталог">
+              <button class="icon-button" id="refresh-models" type="button" aria-label="Обновить список моделей" title="Обновить список моделей" data-requires-backend>
+                <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
+              </button>
+            </div>
+            <datalist id="model-options"></datalist>
+            <p class="field-hint" id="model-hint">Список загружается из OpenAPI Fish Audio.</p>
+            <p class="field-error" id="model-error" role="alert" hidden>Выберите или введите ID модели.</p>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="voice-search">Поиск голоса</label>
+            <div class="input-with-icon">
+              <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
+              <input id="voice-search" type="search" autocomplete="off" aria-describedby="voice-hint" placeholder="Найти в библиотеке…" disabled>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="voice-select">Голос</label>
+            <select id="voice-select" aria-describedby="voice-hint" disabled>
+              <option value="">Голос по умолчанию Fish Audio</option>
+            </select>
+            <p class="field-hint" id="voice-hint">Добавьте API-ключ, чтобы загрузить библиотеку.</p>
+            <button class="text-button" id="more-voices" type="button" hidden>Показать ещё</button>
+          </div>
+
+          <div class="settings-row">
+            <div class="field-group">
+              <label class="field-label" for="format-select">Формат</label>
+              <select id="format-select" aria-describedby="format-hint">
+                <option value="mp3">MP3</option>
+                <option value="wav">WAV</option>
+                <option value="opus">Opus</option>
+                <option value="pcm">PCM</option>
+              </select>
+              <p class="field-hint" id="format-hint">128 кбит/с по умолчанию.</p>
+            </div>
+
+            <div class="field-group speed-group">
+              <div class="speed-label-row">
+                <label class="field-label" for="speed-range">Скорость</label>
+                <div class="speed-number-wrap">
+                  <input class="num" id="speed-number" type="number" min="0.5" max="2" step="0.05" value="1" aria-label="Скорость в числовом виде">
+                  <span aria-hidden="true">×</span>
+                </div>
+              </div>
+              <input class="range" id="speed-range" type="range" min="0.5" max="2" step="0.05" value="1" aria-valuetext="1,00 раза">
+              <p class="field-hint">От 0,50× до 2,00×</p>
+            </div>
+          </div>
+
+          <label class="toggle-row" for="word-timing">
+            <span class="toggle-copy">
+              <strong>Word Timing</strong>
+              <span id="word-timing-description">Начало и конец каждого слова</span>
+            </span>
+            <span class="switch">
+              <input id="word-timing" type="checkbox" role="switch" aria-label="Word Timing" aria-describedby="word-timing-description">
+              <span class="switch-track" aria-hidden="true"><span></span></span>
+            </span>
+            <span class="toggle-state" id="timing-state">Выкл</span>
+          </label>
+        </section>
+      </div>
+    </form>
+
+    <section class="panel result-panel" aria-labelledby="result-title">
+      <div class="panel-heading result-heading">
+        <div class="result-title-wrap">
+          <h2 id="result-title">Результат</h2>
+          <span class="result-badge" id="result-badge" data-state="empty">Пусто</span>
+        </div>
+        <div class="result-actions">
+          <button class="button button-secondary button-compact" id="save-timings" type="button" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#icon-file-json"/></svg>
+            <span>Сохранить timings</span>
+          </button>
+          <button class="button button-secondary button-compact" id="save-audio" type="button" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>
+            <span>Сохранить аудио</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="result-error" id="result-error" role="alert" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg>
+        <div>
+          <strong>Не удалось создать аудио</strong>
+          <p id="result-error-message"></p>
+        </div>
+        <button class="button button-secondary button-compact" id="retry-generation" type="button">Повторить</button>
+      </div>
+
+      <div class="result-empty" id="result-empty">
+        <svg class="icon" aria-hidden="true"><use href="#icon-audio-lines"/></svg>
+        <div>
+          <strong>Здесь появится готовое аудио</strong>
+          <p>Настройте голос и нажмите «Создать аудио».</p>
+        </div>
+      </div>
+
+      <div class="result-loading" id="result-loading" hidden>
+        <svg class="icon spinner is-visible" aria-hidden="true"><use href="#icon-refresh"/></svg>
+        <div>
+          <strong>Создаём аудио…</strong>
+          <p>Длинный текст может занять больше времени. Введённые данные сохранятся при ошибке.</p>
+        </div>
+      </div>
+
+      <div class="result-ready" id="result-ready" hidden>
+        <audio id="audio-player" controls preload="metadata"></audio>
+        <div class="pcm-notice" id="pcm-notice" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg>
+          <p>PCM — сырые аудиоданные без контейнера. Предпрослушивание недоступно, но файл можно сохранить.</p>
+        </div>
+        <div class="result-meta num" id="result-meta"></div>
+      </div>
+
+      <details class="timings-panel" id="timings-panel" hidden>
+        <summary>
+          <span>
+            <svg class="icon" aria-hidden="true"><use href="#icon-clock"/></svg>
+            <span id="timings-title">Word Timing</span>
+          </span>
+          <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
+        </summary>
+        <div class="timings-content">
+          <p class="field-hint">Нажмите на слово, чтобы перейти к его началу. Время указано в секундах.</p>
+          <div class="timing-words" id="timing-words"></div>
+          <p class="timing-position num" id="timing-position">Выберите слово или запустите воспроизведение.</p>
+        </div>
+      </details>
+    </section>
+
+    <p class="privacy-note">Текст и настройки генерации отправляются только в Fish Audio. Текст черновика не сохраняется на диск.</p>
+  </main>
+
+  <dialog class="api-dialog" id="api-dialog" aria-labelledby="api-title">
+    <form id="api-form" novalidate>
+      <div class="dialog-heading">
+        <div>
+          <h2 id="api-title">Подключение к Fish Audio</h2>
+          <p>Ключ нужен для библиотеки голосов и генерации.</p>
+        </div>
+        <button class="icon-button" id="close-api-dialog" type="button" aria-label="Закрыть настройки API">
+          <svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>
+        </button>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="api-key-input">API-ключ</label>
+        <div class="api-key-input">
+          <input id="api-key-input" type="password" autocomplete="off" spellcheck="false" required aria-describedby="api-key-hint api-form-error" placeholder="Введите ключ Fish Audio">
+          <button class="text-button" id="toggle-key-visibility" type="button">
+            <svg class="icon" aria-hidden="true"><use id="key-visibility-icon" href="#icon-eye"/></svg>
+            <span id="key-visibility-label">Показать</span>
+          </button>
+        </div>
+        <p class="field-hint" id="api-key-hint">Ключ проверяется запросом к Fish Audio и не попадает в файл настроек.</p>
+      </div>
+
+      <label class="checkbox-row" for="remember-key">
+        <input id="remember-key" type="checkbox">
+        <span>
+          <strong>Хранить в системном хранилище</strong>
+          <span>Иначе ключ останется только в памяти до закрытия приложения.</span>
+        </span>
+      </label>
+
+      <div class="dialog-error" id="api-form-error" role="alert" hidden></div>
+
+      <div class="dialog-actions">
+        <button class="text-button danger-button" id="forget-api-key" type="button" hidden>Удалить сохранённый ключ</button>
+        <button class="button button-primary" id="connect-button" type="submit">
+          <svg class="icon spinner" aria-hidden="true"><use href="#icon-refresh"/></svg>
+          <span>Сохранить и подключить</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <div class="sr-only" id="announcer" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
