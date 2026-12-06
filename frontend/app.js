@@ -10,15 +10,25 @@
     characterCount: byId("character-count"),
     instructions: byId("instructions"),
     instructionsDetails: byId("instructions-details"),
-    model: byId("model-input"),
-    modelOptions: byId("model-options"),
+    speakerInsert: byId("speaker-insert"),
+    speakerInsertButtons: byId("speaker-insert-buttons"),
+    modelSelect: byId("model-select"),
+    manualModelToggle: byId("manual-model-toggle"),
+    manualModelGroup: byId("manual-model-group"),
+    manualModelInput: byId("manual-model-input"),
     modelHint: byId("model-hint"),
     modelError: byId("model-error"),
     refreshModels: byId("refresh-models"),
-    voiceSearch: byId("voice-search"),
-    voiceSelect: byId("voice-select"),
-    voiceHint: byId("voice-hint"),
-    moreVoices: byId("more-voices"),
+    voicePicker: byId("voice-picker"),
+    voicePickerAvatar: byId("voice-picker-avatar"),
+    voicePickerName: byId("voice-picker-name"),
+    voicePickerHint: byId("voice-picker-hint"),
+    singleVoiceGroup: byId("single-voice-group"),
+    multiSpeakerToggle: byId("multi-speaker-toggle"),
+    multiSpeakerState: byId("multi-speaker-state"),
+    speakersGroup: byId("speakers-group"),
+    speakerList: byId("speaker-list"),
+    addSpeaker: byId("add-speaker"),
     format: byId("format-select"),
     formatHint: byId("format-hint"),
     speedRange: byId("speed-range"),
@@ -30,6 +40,9 @@
     retry: byId("retry-generation"),
     connection: byId("connection-status"),
     connectionLabel: byId("connection-label"),
+    themeToggle: byId("theme-toggle"),
+    themeIcon: byId("theme-icon"),
+    themeColor: byId("theme-color"),
     openApi: byId("open-api-dialog"),
     apiDialog: byId("api-dialog"),
     apiForm: byId("api-form"),
@@ -42,6 +55,19 @@
     connect: byId("connect-button"),
     forgetKey: byId("forget-api-key"),
     apiError: byId("api-form-error"),
+    voiceDialog: byId("voice-library-dialog"),
+    voiceDialogTitleHint: byId("voice-library-subtitle"),
+    closeVoiceDialog: byId("close-voice-library"),
+    librarySearch: byId("library-voice-search"),
+    libraryRefresh: byId("library-refresh"),
+    libraryStatus: byId("library-status"),
+    voiceGrid: byId("voice-grid"),
+    libraryState: byId("library-state"),
+    libraryStateTitle: byId("library-state-title"),
+    libraryStateText: byId("library-state-text"),
+    libraryMore: byId("library-more"),
+    libraryDefault: byId("library-default"),
+    previewAudio: byId("voice-preview-audio"),
     resultBadge: byId("result-badge"),
     resultEmpty: byId("result-empty"),
     resultLoading: byId("result-loading"),
@@ -50,6 +76,14 @@
     resultErrorMessage: byId("result-error-message"),
     resultMeta: byId("result-meta"),
     audio: byId("audio-player"),
+    audioPlayerShell: byId("audio-player-shell"),
+    playerToggle: byId("player-toggle"),
+    playerToggleIcon: byId("player-toggle-icon"),
+    playerCurrent: byId("player-current"),
+    playerSeek: byId("player-seek"),
+    playerDuration: byId("player-duration"),
+    playerMute: byId("player-mute"),
+    playerMuteIcon: byId("player-mute-icon"),
     pcmNotice: byId("pcm-notice"),
     saveAudio: byId("save-audio"),
     saveTimings: byId("save-timings"),
@@ -62,26 +96,57 @@
     bridgeError: byId("bridge-error"),
   };
 
+  const THEME_KEY = "fish-wrapper-theme";
+  const THEMES = ["system", "light", "dark"];
   const state = {
     models: [],
     defaultModel: "",
-    voices: [],
+    model: "",
+    manualModel: false,
     voiceId: "",
     voiceTitle: "",
-    voicePage: 1,
-    voiceHasMore: false,
-    voiceTotal: 0,
-    voiceRequest: 0,
+    voiceCoverImage: "",
+    multiSpeaker: false,
+    speakers: [],
     hasApiKey: false,
     keySaved: false,
     generating: false,
     result: null,
     audioUrl: "",
     activeTiming: -1,
+    theme: readThemePreference(),
     searchTimer: 0,
     preferencesTimer: 0,
     spinnerTimer: 0,
+    library: {
+      target: null,
+      items: [],
+      page: 1,
+      total: 0,
+      hasMore: false,
+      request: 0,
+      loading: false,
+    },
+    preview: {
+      id: "",
+      playing: false,
+      loading: false,
+    },
   };
+
+  function createIcon(reference, className = "icon") {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", className);
+    svg.setAttribute("aria-hidden", "true");
+    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    use.setAttribute("href", reference);
+    svg.append(use);
+    return svg;
+  }
+
+  function setIcon(use, reference) {
+    if (use) use.setAttribute("href", reference);
+  }
 
   function errorText(error) {
     if (error instanceof Error) return error.message;
@@ -108,12 +173,6 @@
     return forms[2];
   }
 
-  function base64Size(encoded) {
-    if (!encoded) return 0;
-    const padding = encoded.endsWith("==") ? 2 : (encoded.endsWith("=") ? 1 : 0);
-    return Math.max(0, Math.floor(encoded.length * 3 / 4) - padding);
-  }
-
   function formatBytes(bytes) {
     if (!Number.isFinite(bytes) || bytes < 0) return "";
     if (bytes < 1024) return `${bytes} Б`;
@@ -127,12 +186,18 @@
     return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(value)} ${unit}`;
   }
 
+  function base64Size(encoded) {
+    if (!encoded) return 0;
+    const padding = encoded.endsWith("==") ? 2 : (encoded.endsWith("=") ? 1 : 0);
+    return Math.max(0, Math.floor(encoded.length * 3 / 4) - padding);
+  }
+
   function formatSeconds(seconds) {
     return Number(seconds).toFixed(2).replace(".", ",");
   }
 
   function formatDuration(seconds) {
-    if (!Number.isFinite(seconds)) return "";
+    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
     const minutes = Math.floor(seconds / 60);
     const rest = Math.floor(seconds % 60);
     return `${minutes}:${String(rest).padStart(2, "0")}`;
@@ -149,13 +214,7 @@
     toast.className = "toast";
     toast.dataset.type = type;
 
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("class", "icon");
-    icon.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", type === "error" ? "#icon-alert" : "#icon-check");
-    icon.append(use);
-
+    const icon = createIcon(type === "error" ? "#icon-alert" : "#icon-check");
     const text = document.createElement("span");
     text.textContent = message;
 
@@ -163,7 +222,7 @@
     close.className = "icon-button";
     close.type = "button";
     close.setAttribute("aria-label", "Закрыть уведомление");
-    close.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>';
+    close.append(createIcon("#icon-x"));
 
     toast.append(icon, text, close);
     elements.toastRegion.replaceChildren(toast);
@@ -192,10 +251,52 @@
     return backend[method](...args);
   }
 
+  function readThemePreference() {
+    try {
+      const stored = localStorage.getItem(THEME_KEY);
+      return THEMES.includes(stored) ? stored : "system";
+    } catch (error) {
+      return "system";
+    }
+  }
+
+  function applyTheme(preference, persist = false) {
+    state.theme = THEMES.includes(preference) ? preference : "system";
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const dark = state.theme === "dark" || (state.theme === "system" && systemDark);
+    document.documentElement.dataset.theme = dark ? "dark" : "";
+    if (!dark) document.documentElement.removeAttribute("data-theme");
+    const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    if (background) elements.themeColor.setAttribute("content", background);
+
+    const labels = {
+      system: ["#icon-monitor", "Тема: системная. Переключить на светлую"],
+      light: ["#icon-sun", "Тема: светлая. Переключить на тёмную"],
+      dark: ["#icon-moon", "Тема: тёмная. Переключить на системную"],
+    };
+    const [icon, label] = labels[state.theme];
+    setIcon(elements.themeIcon, icon);
+    elements.themeToggle.setAttribute("aria-label", label);
+    elements.themeToggle.title = label;
+
+    if (persist) {
+      try {
+        if (state.theme === "system") localStorage.removeItem(THEME_KEY);
+        else localStorage.setItem(THEME_KEY, state.theme);
+      } catch (error) {}
+    }
+  }
+
+  function cycleTheme() {
+    const index = THEMES.indexOf(state.theme);
+    applyTheme(THEMES[(index + 1) % THEMES.length], true);
+  }
+
   function updateCharacterCount() {
     const count = Array.from(elements.source.value).length;
     elements.characterCount.textContent = `${count} ${plural(count, ["символ", "символа", "символов"])}`;
     elements.source.removeAttribute("aria-invalid");
+    elements.sourceError.textContent = "Введите текст для озвучки.";
     elements.sourceError.hidden = true;
   }
 
@@ -203,7 +304,7 @@
     const value = Number(elements.speedRange.value);
     const progress = ((value - 0.5) / 1.5) * 100;
     elements.speedRange.style.setProperty("--range-progress", `${progress}%`);
-    elements.speedRange.setAttribute("aria-valuetext", `${formatSeconds(value)} раза`);
+    elements.speedRange.setAttribute("aria-valuetext", formatSeconds(value));
     if (document.activeElement !== elements.speedNumber) {
       elements.speedNumber.value = String(value);
     }
@@ -219,21 +320,224 @@
     elements.formatHint.textContent = hints[elements.format.value] || "";
   }
 
+  function currentModel() {
+    return state.manualModel ? elements.manualModelInput.value.trim() : state.model.trim();
+  }
+
+  function renderModelOptions() {
+    elements.modelSelect.replaceChildren();
+    if (state.models.length === 0) {
+      const loading = document.createElement("option");
+      loading.value = "";
+      loading.textContent = "Каталог не загружен";
+      loading.disabled = true;
+      elements.modelSelect.append(loading);
+    } else {
+      for (const model of state.models) {
+        const option = document.createElement("option");
+        option.value = model.id;
+        option.textContent = model.id;
+        elements.modelSelect.append(option);
+      }
+    }
+
+    const manualOption = document.createElement("option");
+    manualOption.value = "__manual__";
+    manualOption.textContent = "Ввести другой ID…";
+    elements.modelSelect.append(manualOption);
+
+    if (!state.model && state.defaultModel) state.model = state.defaultModel;
+    if (!state.model && state.models.length > 0) {
+      state.model = state.defaultModel || state.models[0].id;
+    }
+    const modelInCatalog = state.models.some((model) => model.id === state.model);
+    if (state.model && state.models.length > 0 && !modelInCatalog) {
+      state.manualModel = true;
+    }
+    if (!state.models.length && state.model) state.manualModel = true;
+
+    if (state.manualModel) {
+      elements.modelSelect.value = "__manual__";
+      if (!elements.manualModelInput.value) elements.manualModelInput.value = state.model;
+    } else if (modelInCatalog) {
+      elements.modelSelect.value = state.model;
+    } else if (state.models.length > 0) {
+      elements.modelSelect.value = "";
+    }
+    elements.manualModelGroup.hidden = !state.manualModel;
+    elements.manualModelToggle.setAttribute("aria-expanded", String(state.manualModel));
+    elements.manualModelToggle.textContent = state.manualModel ? "Выбрать из каталога" : "Ввести ID вручную";
+  }
+
+  function setVoice(id, title, coverImage) {
+    state.voiceId = id || "";
+    state.voiceTitle = title || "";
+    state.voiceCoverImage = coverImage || "";
+    renderVoicePicker();
+  }
+
+  function fillAvatar(container, title, coverImage) {
+    container.replaceChildren();
+    if (coverImage) {
+      const image = document.createElement("img");
+      image.src = coverImage;
+      image.alt = "";
+      image.loading = "lazy";
+      image.decoding = "async";
+      image.referrerPolicy = "no-referrer";
+      image.addEventListener("error", () => {
+        container.replaceChildren(createIcon("#icon-mic"));
+      }, { once: true });
+      container.append(image);
+      return;
+    }
+    if (title) {
+      const initial = document.createElement("span");
+      initial.className = "voice-initial";
+      initial.textContent = Array.from(title)[0]?.toUpperCase() || "?";
+      container.append(initial);
+      return;
+    }
+    container.append(createIcon("#icon-mic"));
+  }
+
+  function renderVoicePicker() {
+    fillAvatar(elements.voicePickerAvatar, state.voiceTitle, state.voiceCoverImage);
+    elements.voicePickerName.textContent = state.voiceTitle || "Голос по умолчанию Fish Audio";
+    elements.voicePickerHint.textContent = state.hasApiKey
+      ? "Открыть библиотеку голосов"
+      : (state.voiceTitle ? "Открыть библиотеку · для синтеза нужен ключ" : "Выбрать и прослушать можно без ключа");
+  }
+
+  function speakerFromVoice(voice) {
+    return {
+      id: voice.id || "",
+      title: voice.title || "",
+      coverImage: voice.coverImage || "",
+    };
+  }
+
+  function renderSpeakers() {
+    elements.speakerList.replaceChildren();
+    state.speakers.forEach((speaker, index) => {
+      const row = document.createElement("div");
+      row.className = "speaker-row";
+      row.setAttribute("role", "listitem");
+
+      const main = document.createElement("button");
+      main.type = "button";
+      main.className = "speaker-main";
+      main.setAttribute("aria-label", `Изменить голос спикера ${index + 1}: ${speaker.title || "не выбран"}`);
+      const avatar = document.createElement("span");
+      avatar.className = "voice-avatar";
+      fillAvatar(avatar, speaker.title, speaker.coverImage);
+      const copy = document.createElement("span");
+      copy.className = "speaker-copy";
+      const label = document.createElement("small");
+      label.textContent = `Спикер ${index + 1}`;
+      const title = document.createElement("strong");
+      title.textContent = speaker.title || "Выберите голос";
+      copy.append(label, title);
+      main.append(avatar, copy);
+      main.disabled = state.generating;
+      main.addEventListener("click", () => openVoiceLibrary({ type: "speaker", index }));
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "icon-button speaker-remove";
+      remove.setAttribute("aria-label", `Удалить спикера ${index + 1}`);
+      remove.append(createIcon("#icon-trash"));
+      remove.disabled = state.generating || state.speakers.length <= 2;
+      if (remove.disabled) remove.title = "Для диалога нужно минимум два спикера";
+      remove.addEventListener("click", () => {
+        if (state.speakers.length <= 2) return;
+        state.speakers.splice(index, 1);
+        renderSpeakers();
+        renderSpeakerInsertButtons();
+        schedulePreferencesSave();
+        showToast("Спикер удалён. Проверьте номера тегов в тексте.");
+      });
+
+      row.append(main, remove);
+      elements.speakerList.append(row);
+    });
+    elements.addSpeaker.disabled = state.generating || state.speakers.length >= 6;
+  }
+
+  function renderSpeakerInsertButtons() {
+    elements.speakerInsertButtons.replaceChildren();
+    state.speakers.forEach((speaker, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "speaker-insert-button";
+      button.textContent = `Спикер ${index + 1}`;
+      button.disabled = state.generating;
+      button.setAttribute("aria-label", `Вставить реплику спикера ${index + 1}`);
+      button.addEventListener("click", () => insertSpeakerTag(index));
+      elements.speakerInsertButtons.append(button);
+    });
+  }
+
+  function syncSpeakerUI() {
+    elements.multiSpeakerToggle.checked = state.multiSpeaker;
+    elements.multiSpeakerState.textContent = state.multiSpeaker ? "Вкл" : "Выкл";
+    elements.singleVoiceGroup.hidden = state.multiSpeaker;
+    elements.speakersGroup.hidden = !state.multiSpeaker;
+    elements.speakerInsert.hidden = !state.multiSpeaker || state.speakers.length === 0;
+    renderSpeakers();
+    renderSpeakerInsertButtons();
+  }
+
+  function setMultiSpeaker(enabled, persist = true) {
+    state.multiSpeaker = Boolean(enabled);
+    if (state.multiSpeaker) {
+      if (state.speakers.length === 0 && state.voiceId) {
+        state.speakers.push({
+          id: state.voiceId,
+          title: state.voiceTitle,
+          coverImage: state.voiceCoverImage,
+        });
+      }
+      while (state.speakers.length < 2) {
+        state.speakers.push({ id: "", title: "", coverImage: "" });
+      }
+    }
+    syncSpeakerUI();
+    if (persist) schedulePreferencesSave();
+  }
+
+  function insertSpeakerTag(index) {
+    const tag = `<|speaker:${index}|> `;
+    const start = elements.source.selectionStart;
+    const end = elements.source.selectionEnd;
+    const before = elements.source.value.slice(0, start);
+    const prefix = before.length > 0 && !before.endsWith("\n") ? "\n" : "";
+    elements.source.setRangeText(prefix + tag, start, end, "end");
+    elements.source.focus();
+    elements.source.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
   function selectedVoice() {
-    const option = elements.voiceSelect.selectedOptions[0];
-    return { id: option?.value || "", title: option?.dataset.title || "" };
+    return {
+      id: state.voiceId,
+      title: state.voiceTitle,
+      coverImage: state.voiceCoverImage,
+    };
   }
 
   function readPreferences() {
     const voice = selectedVoice();
     return {
-      model: elements.model.value.trim(),
+      model: currentModel(),
       voiceId: voice.id,
       voiceTitle: voice.title,
+      voiceCoverImage: voice.coverImage,
       format: elements.format.value,
       speed: Number(elements.speedRange.value),
       wordTiming: elements.wordTiming.checked,
       instructions: elements.instructions.value.trim(),
+      multiSpeaker: state.multiSpeaker,
+      speakers: state.speakers.map((speaker) => ({ ...speaker })),
     };
   }
 
@@ -249,65 +553,14 @@
     }, 450);
   }
 
-  function renderModels() {
-    elements.modelOptions.replaceChildren();
-    for (const model of state.models) {
-      const option = document.createElement("option");
-      option.value = model.id;
-      elements.modelOptions.append(option);
-    }
-  }
-
-  function renderVoiceOptions() {
-    const selected = selectedVoice();
-    const selectedId = selected.id || state.voiceId;
-    const selectedTitle = selected.title || state.voiceTitle;
-    elements.voiceSelect.replaceChildren();
-
-    const defaultOption = document.createElement("option");
-    defaultOption.value = "";
-    defaultOption.textContent = "Голос по умолчанию Fish Audio";
-    elements.voiceSelect.append(defaultOption);
-
-    const hasSelected = state.voices.some((voice) => voice.id === selectedId);
-    if (selectedId && !hasSelected) {
-      const savedOption = document.createElement("option");
-      savedOption.value = selectedId;
-      savedOption.dataset.title = selectedTitle || selectedId;
-      savedOption.textContent = `${selectedTitle || selectedId} · сохранённый`;
-      elements.voiceSelect.append(savedOption);
-    }
-
-    for (const voice of state.voices) {
-      const option = document.createElement("option");
-      option.value = voice.id;
-      option.dataset.title = voice.title;
-      const languages = Array.isArray(voice.languages) ? voice.languages.join(", ").toUpperCase() : "";
-      option.textContent = languages ? `${voice.title} · ${languages}` : voice.title;
-      elements.voiceSelect.append(option);
-    }
-    elements.voiceSelect.value = selectedId;
-    if (elements.voiceSelect.value !== selectedId) elements.voiceSelect.value = "";
-    state.voiceId = elements.voiceSelect.value;
-    state.voiceTitle = selectedVoice().title;
-  }
-
   function syncConnection() {
     elements.connection.dataset.state = state.hasApiKey ? "online" : "offline";
     elements.connectionLabel.textContent = state.hasApiKey
       ? (state.keySaved ? "API подключён · ключ сохранён" : "API подключён · на сеанс")
       : "Ключ не добавлен";
-    elements.voiceSearch.disabled = !state.hasApiKey || state.generating;
-    elements.voiceSelect.disabled = !state.hasApiKey || state.generating;
-    elements.voiceSearch.placeholder = state.hasApiKey ? "Найти в библиотеке…" : "Добавьте API-ключ…";
     elements.forgetKey.hidden = !state.hasApiKey;
-    if (!state.hasApiKey) {
-      state.voices = [];
-      state.voiceHasMore = false;
-      renderVoiceOptions();
-      elements.moreVoices.hidden = true;
-      elements.voiceHint.textContent = "Добавьте API-ключ, чтобы загрузить библиотеку.";
-    }
+    elements.rememberKey.checked = state.keySaved;
+    renderVoicePicker();
   }
 
   function applyState(next) {
@@ -316,19 +569,30 @@
     state.defaultModel = next.defaultModel || "";
     state.hasApiKey = Boolean(next.hasApiKey);
     state.keySaved = Boolean(next.keySaved);
+    state.model = preferences.model || state.defaultModel;
+    state.manualModel = Boolean(state.model && state.models.length > 0 && !state.models.some((model) => model.id === state.model));
     state.voiceId = preferences.voiceId || "";
     state.voiceTitle = preferences.voiceTitle || "";
-    elements.model.value = preferences.model || state.defaultModel;
-    elements.format.value = preferences.format || "mp3";
+    state.voiceCoverImage = preferences.voiceCoverImage || "";
+    state.multiSpeaker = Boolean(preferences.multiSpeaker);
+    state.speakers = Array.isArray(preferences.speakers)
+      ? preferences.speakers.map((speaker) => ({
+        id: speaker.id || "",
+        title: speaker.title || "",
+        coverImage: speaker.coverImage || "",
+      }))
+      : [];
+    elements.format.value = ["mp3", "wav", "opus", "pcm"].includes(preferences.format) ? preferences.format : "mp3";
     elements.speedRange.value = String(preferences.speed || 1);
     elements.speedNumber.value = String(preferences.speed || 1);
     elements.wordTiming.checked = Boolean(preferences.wordTiming);
+    elements.timingState.textContent = elements.wordTiming.checked ? "Вкл" : "Выкл";
     elements.instructions.value = preferences.instructions || "";
     elements.instructionsDetails.open = Boolean(preferences.instructions);
-    elements.timingState.textContent = elements.wordTiming.checked ? "Вкл" : "Выкл";
-    elements.rememberKey.checked = state.keySaved;
-    renderModels();
-    renderVoiceOptions();
+    elements.manualModelInput.value = state.manualModel ? state.model : "";
+    renderModelOptions();
+    renderVoicePicker();
+    syncSpeakerUI();
     updateRange();
     updateFormatHint();
     syncConnection();
@@ -343,8 +607,11 @@
       state.models = Array.isArray(models) ? models : [];
       const latest = await api("GetState");
       state.defaultModel = latest.defaultModel || state.defaultModel;
-      if (!elements.model.value.trim()) elements.model.value = state.defaultModel;
-      renderModels();
+      if (!state.model) state.model = state.defaultModel;
+      if (state.manualModel && state.models.some((model) => model.id === currentModel())) {
+        state.manualModel = false;
+      }
+      renderModelOptions();
       const count = state.models.length;
       elements.modelHint.textContent = `${count} ${plural(count, ["модель", "модели", "моделей"])} · обновлено ${new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(new Date())}`;
     } catch (error) {
@@ -355,32 +622,269 @@
     }
   }
 
-  async function loadVoices(page = 1, append = false) {
-    if (!state.hasApiKey) return;
-    const requestId = ++state.voiceRequest;
-    const query = elements.voiceSearch.value.trim();
-    elements.moreVoices.disabled = true;
-    elements.voiceHint.textContent = append ? "Загружаем следующую страницу…" : "Загружаем голоса…";
+  function setLibraryState(title, text) {
+    elements.libraryStateTitle.textContent = title;
+    elements.libraryStateText.textContent = text;
+    elements.libraryState.hidden = state.library.items.length > 0;
+    elements.voiceGrid.hidden = state.library.items.length === 0;
+  }
+
+  function librarySelectedVoiceId() {
+    const target = state.library.target;
+    if (!target) return "";
+    if (target.type === "single") return state.voiceId;
+    return target.index >= 0 ? (state.speakers[target.index]?.id || "") : "";
+  }
+
+  function speakerUsingVoice(voiceId, exceptIndex) {
+    return state.speakers.findIndex((speaker, index) => speaker.id === voiceId && index !== exceptIndex);
+  }
+
+  function renderLibrary() {
+    elements.voiceGrid.replaceChildren();
+    const selectedId = librarySelectedVoiceId();
+    const target = state.library.target;
+    state.library.items.forEach((voice) => {
+      const card = document.createElement("article");
+      card.className = "voice-card";
+      card.setAttribute("role", "listitem");
+      card.dataset.selected = String(voice.id === selectedId);
+
+      const media = document.createElement("div");
+      media.className = "voice-card-media";
+      fillAvatar(media, voice.title, voice.coverImage);
+
+      const sample = Array.isArray(voice.samples) && voice.samples.length > 0 ? voice.samples[0] : null;
+      if (sample?.audioUrl) {
+        const preview = document.createElement("button");
+        preview.type = "button";
+        preview.className = "icon-button preview-button";
+        preview.dataset.previewVoice = voice.id;
+        preview.append(createIcon("#icon-play"));
+        preview.addEventListener("click", () => toggleVoicePreview(voice));
+        media.append(preview);
+      }
+
+      const body = document.createElement("div");
+      body.className = "voice-card-body";
+      const title = document.createElement("h3");
+      title.className = "voice-card-title";
+      title.textContent = voice.title;
+      title.title = voice.title;
+
+      const metaParts = [];
+      if (Array.isArray(voice.languages) && voice.languages.length) {
+        metaParts.push(voice.languages.join(", ").toUpperCase());
+      }
+      if (voice.taskCount > 0) {
+        metaParts.push(`${new Intl.NumberFormat("ru-RU").format(voice.taskCount)} ${plural(voice.taskCount, ["использование", "использования", "использований"])}`);
+      }
+      const meta = document.createElement("span");
+      meta.className = "voice-card-meta";
+      meta.textContent = metaParts.join(" · ");
+
+      const actions = document.createElement("div");
+      actions.className = "voice-card-actions";
+      const choose = document.createElement("button");
+      choose.type = "button";
+      choose.className = "voice-card-choose";
+      choose.dataset.selected = String(voice.id === selectedId);
+
+      const usedIndex = target?.type === "speaker"
+        ? speakerUsingVoice(voice.id, target.index)
+        : -1;
+      if (voice.id === selectedId) {
+        choose.textContent = "Выбран";
+        choose.setAttribute("aria-pressed", "true");
+      } else if (usedIndex >= 0) {
+        choose.textContent = `Занят спикером ${usedIndex + 1}`;
+        choose.disabled = true;
+      } else {
+        choose.textContent = "Выбрать";
+        choose.setAttribute("aria-pressed", "false");
+      }
+      choose.addEventListener("click", () => chooseLibraryVoice(voice));
+      actions.append(choose);
+
+      body.append(title);
+      if (metaParts.length) body.append(meta);
+      if (voice.description) {
+        const description = document.createElement("p");
+        description.className = "voice-card-description";
+        description.textContent = voice.description;
+        body.append(description);
+      }
+      body.append(actions);
+      card.append(media, body);
+      elements.voiceGrid.append(card);
+    });
+
+    const hasItems = state.library.items.length > 0;
+    elements.libraryState.hidden = hasItems;
+    elements.voiceGrid.hidden = !hasItems;
+    if (hasItems) {
+      elements.libraryStatus.textContent = `Найдено: ${state.library.total}. Загружено: ${state.library.items.length}.`;
+    } else if (!state.library.loading) {
+      setLibraryState(
+        elements.librarySearch.value.trim() ? "Ничего не найдено" : "Голосов пока нет",
+        elements.librarySearch.value.trim()
+          ? "Попробуйте другой запрос или обновите библиотеку."
+          : "Обновите библиотеку или измените запрос.",
+      );
+    }
+    elements.libraryMore.hidden = !state.library.hasMore || state.library.loading;
+    updatePreviewButtons();
+  }
+
+  async function loadLibrary(page = 1, append = false) {
+    if (!state.library.target) return;
+    const query = elements.librarySearch.value.trim();
+    const request = ++state.library.request;
+    state.library.loading = true;
+    elements.libraryStatus.textContent = append ? "Загружаем следующую страницу…" : "Ищем голоса…";
+    elements.libraryRefresh.classList.add("is-pending");
+    elements.libraryRefresh.disabled = true;
+    elements.libraryMore.hidden = true;
+    if (!append) {
+      pauseVoicePreview();
+      state.library.items = [];
+      elements.voiceGrid.replaceChildren();
+      setLibraryState("Загружаем голоса…", "Получаем библиотеку Fish Audio.");
+    }
+
     try {
       const result = await api("SearchVoices", query, page);
-      if (requestId !== state.voiceRequest) return;
+      if (request !== state.library.request) return;
       const items = Array.isArray(result.items) ? result.items : [];
-      state.voices = append ? [...state.voices, ...items] : items;
-      state.voicePage = page;
-      state.voiceTotal = Number(result.total) || state.voices.length;
-      state.voiceHasMore = Boolean(result.hasMore);
-      renderVoiceOptions();
-      elements.moreVoices.hidden = !state.voiceHasMore;
-      elements.voiceHint.textContent = `Найдено: ${state.voiceTotal}. Загружено: ${state.voices.length}.`;
+      if (append) {
+        const seen = new Set(state.library.items.map((voice) => voice.id));
+        for (const voice of items) {
+          if (!seen.has(voice.id)) {
+            seen.add(voice.id);
+            state.library.items.push(voice);
+          }
+        }
+      } else {
+        state.library.items = items;
+      }
+      state.library.page = page;
+      state.library.total = Number(result.total) || state.library.items.length;
+      state.library.hasMore = Boolean(result.hasMore);
+      renderLibrary();
     } catch (error) {
-      if (requestId !== state.voiceRequest) return;
-      elements.voiceHint.textContent = "Не удалось загрузить голоса. Нажмите Enter в поле поиска для повторной попытки.";
+      if (request !== state.library.request) return;
+      elements.libraryStatus.textContent = "Не удалось загрузить библиотеку.";
+      setLibraryState("Не удалось загрузить голоса", `${errorText(error)}. Нажмите кнопку обновления или Enter в поиске.`);
       showToast(`Библиотека голосов: ${errorText(error)}`, "error");
     } finally {
-      if (requestId === state.voiceRequest) {
-        elements.moreVoices.disabled = false;
+      if (request === state.library.request) {
+        state.library.loading = false;
+        elements.libraryRefresh.classList.remove("is-pending");
+        elements.libraryRefresh.disabled = false;
+        elements.libraryMore.hidden = !state.library.hasMore;
+        updatePreviewButtons();
       }
     }
+  }
+
+  function openVoiceLibrary(target) {
+    state.library.target = target;
+    state.library.items = [];
+    state.library.page = 1;
+    state.library.hasMore = false;
+    state.library.total = 0;
+    state.library.request += 1;
+    elements.librarySearch.value = "";
+    elements.libraryStatus.textContent = "Загружаем библиотеку…";
+    elements.libraryDefault.hidden = target.type !== "single";
+    elements.voiceDialogTitleHint.textContent = target.type === "speaker"
+      ? `Выберите голос для ${target.index >= 0 ? `спикера ${target.index + 1}` : "нового спикера"}.`
+      : "Прослушайте готовый пример и выберите голос.";
+    if (!elements.voiceDialog.open) elements.voiceDialog.showModal();
+    window.setTimeout(() => elements.librarySearch.focus(), 30);
+    loadLibrary(1, false);
+  }
+
+  function closeVoiceLibrary() {
+    if (elements.voiceDialog.open) elements.voiceDialog.close();
+  }
+
+  function chooseLibraryVoice(voice) {
+    const target = state.library.target;
+    if (!target) return;
+    if (target.type === "single") {
+      setVoice(voice.id, voice.title, voice.coverImage);
+    } else {
+      const usedIndex = speakerUsingVoice(voice.id, target.index);
+      if (usedIndex >= 0) {
+        showToast(`Этот голос уже назначен спикеру ${usedIndex + 1}.`);
+        return;
+      }
+      const speaker = speakerFromVoice(voice);
+      if (target.index >= 0) state.speakers[target.index] = speaker;
+      else if (state.speakers.length < 6) state.speakers.push(speaker);
+      renderSpeakers();
+      renderSpeakerInsertButtons();
+    }
+    pauseVoicePreview();
+    state.library.target = null;
+    schedulePreferencesSave();
+    closeVoiceLibrary();
+  }
+
+  function updatePreviewButtons() {
+    elements.voiceGrid.querySelectorAll("[data-preview-voice]").forEach((button) => {
+      const id = button.dataset.previewVoice;
+      const active = state.preview.id === id;
+      const playing = active && state.preview.playing;
+      const loading = active && state.preview.loading;
+      setIcon(button.querySelector("use"), playing ? "#icon-pause" : (loading ? "#icon-refresh" : "#icon-play"));
+      button.classList.toggle("is-loading", loading);
+      const cardTitle = button.closest(".voice-card")?.querySelector(".voice-card-title")?.textContent || "голоса";
+      button.setAttribute("aria-label", playing ? `Остановить пример: ${cardTitle}` : `Прослушать пример: ${cardTitle}`);
+      button.setAttribute("aria-pressed", String(playing));
+    });
+  }
+
+  function toggleVoicePreview(voice) {
+    const sample = Array.isArray(voice.samples) ? voice.samples[0] : null;
+    if (!sample?.audioUrl) return;
+
+    if (state.preview.id === voice.id) {
+      if (elements.previewAudio.paused) {
+        elements.previewAudio.play().catch((error) => {
+          showToast(`Не удалось воспроизвести превью: ${errorText(error)}`, "error");
+          state.preview.loading = false;
+          updatePreviewButtons();
+        });
+      } else {
+        elements.previewAudio.pause();
+      }
+      return;
+    }
+
+    elements.previewAudio.pause();
+    state.preview.id = voice.id;
+    state.preview.playing = false;
+    state.preview.loading = true;
+    elements.previewAudio.src = sample.audioUrl;
+    updatePreviewButtons();
+    elements.previewAudio.play().catch((error) => {
+      showToast(`Не удалось воспроизвести превью: ${errorText(error)}`, "error");
+      state.preview.loading = false;
+      state.preview.playing = false;
+      updatePreviewButtons();
+    });
+  }
+
+  function pauseVoicePreview() {
+    elements.previewAudio.pause();
+    elements.previewAudio.removeAttribute("src");
+    elements.previewAudio.load();
+    state.preview.id = "";
+    state.preview.playing = false;
+    state.preview.loading = false;
+    updatePreviewButtons();
   }
 
   function setResultBadge(mode, label) {
@@ -390,30 +894,46 @@
 
   function setFormGenerating(generating) {
     state.generating = generating;
-    setPending(elements.generate, generating);
-    elements.cancel.hidden = !generating;
-    elements.cancel.disabled = false;
-    elements.source.disabled = generating;
-    elements.instructions.disabled = generating;
-    elements.model.disabled = generating;
-    elements.format.disabled = generating;
-    elements.speedRange.disabled = generating;
-    elements.speedNumber.disabled = generating;
-    elements.wordTiming.disabled = generating;
-    elements.refreshModels.disabled = generating;
-    elements.moreVoices.disabled = generating;
-    elements.openApi.disabled = generating;
+    elements.form.querySelectorAll("input, select, textarea, button").forEach((control) => {
+      control.disabled = generating;
+    });
+    if (generating) {
+      setPending(elements.generate, true);
+      elements.cancel.hidden = false;
+      elements.cancel.disabled = false;
+      elements.openApi.disabled = true;
+    } else {
+      setPending(elements.generate, false);
+      elements.cancel.hidden = true;
+      elements.openApi.disabled = false;
+    }
     syncConnection();
+    renderSpeakers();
   }
 
-  function clearAudio() {
+  function resetPlayerUI() {
     elements.audio.pause();
     elements.audio.removeAttribute("src");
     elements.audio.load();
+    setIcon(elements.playerToggleIcon, "#icon-play");
+    elements.playerToggle.setAttribute("aria-label", "Воспроизвести аудио");
+    elements.playerToggle.removeAttribute("aria-busy");
+    elements.playerCurrent.textContent = "0:00";
+    elements.playerDuration.textContent = "0:00";
+    elements.playerSeek.value = "0";
+    elements.playerSeek.style.setProperty("--seek-progress", "0%");
+    elements.playerMute.setAttribute("aria-label", "Выключить звук");
+    setIcon(elements.playerMuteIcon, "#icon-volume");
+    elements.audio.muted = false;
+  }
+
+  function clearAudio() {
+    resetPlayerUI();
     if (state.audioUrl) {
       URL.revokeObjectURL(state.audioUrl);
       state.audioUrl = "";
     }
+    setActiveTiming(-1);
   }
 
   function setActiveTiming(index) {
@@ -459,6 +979,24 @@
     }
   }
 
+  function seekPlayer(seconds) {
+    if (!Number.isFinite(seconds)) return;
+    const duration = elements.audio.duration;
+    elements.audio.currentTime = Number.isFinite(duration) ? Math.min(seconds, Math.max(0, duration - 0.01)) : seconds;
+  }
+
+  function playTiming(timing) {
+    if (!state.result || state.result.extension === "pcm") return;
+    const play = () => {
+      seekPlayer(timing.start);
+      elements.audio.play().catch((error) => {
+        showToast(`Не удалось запустить воспроизведение: ${errorText(error)}`, "error");
+      });
+    };
+    if (elements.audio.readyState >= 1) play();
+    else elements.audio.addEventListener("loadedmetadata", play, { once: true });
+  }
+
   function renderTimings(result) {
     const timings = Array.isArray(result.timings) ? result.timings : [];
     elements.timingWords.replaceChildren();
@@ -470,25 +1008,23 @@
     elements.timingsTitle.textContent = `Word Timing · ${timings.length} ${plural(timings.length, ["слово", "слова", "слов"])}`;
     const hint = elements.timingsPanel.querySelector(".timings-content > .field-hint");
     hint.textContent = result.extension === "pcm"
-      ? "Время указано в секундах. Переход по словам недоступен для PCM без плеера."
-      : "Нажмите на слово, чтобы перейти к его началу. Время указано в секундах.";
+      ? "Время указано в секундах. Озвучивание с выбранного слова недоступно для PCM."
+      : "Нажмите на слово, чтобы озвучить его с начала. Время указано в секундах.";
 
     timings.forEach((timing, index) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "timing-word";
       button.disabled = result.extension === "pcm";
-      button.setAttribute("aria-label", `Перейти к ${formatSeconds(timing.start)} секунды: ${timing.text}`);
-
+      button.setAttribute("aria-label", `Озвучить с ${formatSeconds(timing.start)} секунды: ${timing.text}`);
       const word = document.createElement("span");
       word.textContent = timing.text;
       const start = document.createElement("small");
       start.textContent = formatSeconds(timing.start);
       button.append(word, start);
       button.addEventListener("click", () => {
-        if (result.extension === "pcm") return;
-        elements.audio.currentTime = timing.start;
         setActiveTiming(index);
+        playTiming(timing);
       });
       elements.timingWords.append(button);
     });
@@ -502,19 +1038,19 @@
     const duration = Number.isFinite(result.duration) ? result.duration : elements.audio.duration;
     if (Number.isFinite(duration)) parts.push(formatDuration(duration));
     if (result.timings?.length) parts.push(`${result.timings.length} ${plural(result.timings.length, ["метка", "метки", "меток"])}`);
-    else if (readPreferences().wordTiming) parts.push("Fish Audio не вернул тайминги для этого текста");
+    else if (elements.wordTiming.checked) parts.push("Fish Audio не вернул тайминги для этого текста");
     elements.resultMeta.textContent = parts.filter(Boolean).join(" · ");
   }
 
   function renderResult(result) {
-    state.result = result;
     clearAudio();
+    state.result = result;
     elements.resultLoading.hidden = true;
     elements.resultEmpty.hidden = true;
     elements.resultError.hidden = true;
     elements.resultReady.hidden = false;
     elements.saveAudio.disabled = false;
-    elements.audio.hidden = result.extension === "pcm";
+    elements.audioPlayerShell.hidden = result.extension === "pcm";
     elements.pcmNotice.hidden = result.extension !== "pcm";
 
     if (result.extension !== "pcm") {
@@ -524,6 +1060,10 @@
       const blob = new Blob([bytes], { type: result.mime || "application/octet-stream" });
       state.audioUrl = URL.createObjectURL(blob);
       elements.audio.src = state.audioUrl;
+      elements.audio.load();
+      if (Number.isFinite(result.duration)) {
+        elements.playerDuration.textContent = formatDuration(result.duration);
+      }
     }
 
     setResultBadge("ready", "Готово");
@@ -535,20 +1075,49 @@
   function validateGeneration() {
     if (!elements.source.value.trim()) {
       elements.source.setAttribute("aria-invalid", "true");
+      elements.sourceError.textContent = "Введите текст для озвучки.";
       elements.sourceError.hidden = false;
       elements.source.focus();
       return false;
     }
-    if (!elements.model.value.trim()) {
-      elements.model.setAttribute("aria-invalid", "true");
+    if (!currentModel()) {
+      elements.modelSelect.setAttribute("aria-invalid", "true");
       elements.modelError.hidden = false;
-      elements.model.focus();
+      (state.manualModel ? elements.manualModelInput : elements.modelSelect).focus();
       return false;
     }
+
+    if (state.multiSpeaker) {
+      if (state.speakers.length < 2) {
+        showToast("Для диалога выберите минимум два голоса.");
+        return false;
+      }
+      const seen = new Set();
+      for (let index = 0; index < state.speakers.length; index += 1) {
+        const speaker = state.speakers[index];
+        if (!speaker.id) {
+          showToast(`Выберите голос для спикера ${index + 1}.`);
+          return false;
+        }
+        if (seen.has(speaker.id)) {
+          showToast("Один голос нельзя назначить нескольким спикерам.");
+          return false;
+        }
+        seen.add(speaker.id);
+      }
+      if (!/<\|speaker:\s*\d+\|>/.test(elements.source.value)) {
+        elements.source.setAttribute("aria-invalid", "true");
+        elements.sourceError.textContent = "Добавьте реплики кнопками «Спикер 1», «Спикер 2» под текстом.";
+        elements.sourceError.hidden = false;
+        elements.source.focus();
+        return false;
+      }
+    }
+
     const speed = Number(elements.speedRange.value);
     if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) {
       elements.speedNumber.focus();
-      showToast("Скорость должна быть от 0,50× до 2,00×.", "error");
+      showToast("Скорость должна быть от 0,50 до 2,00.");
       return false;
     }
     return true;
@@ -575,12 +1144,15 @@
     const request = {
       text: elements.source.value,
       instructions: elements.instructions.value,
-      model: elements.model.value.trim(),
-      voiceId: selectedVoice().id,
-      voiceTitle: selectedVoice().title,
+      model: currentModel(),
+      voiceId: state.voiceId,
+      voiceTitle: state.voiceTitle,
+      voiceCoverImage: state.voiceCoverImage,
       format: elements.format.value,
       speed: Number(elements.speedRange.value),
       wordTiming: elements.wordTiming.checked,
+      multiSpeaker: state.multiSpeaker,
+      speakers: state.speakers.map((speaker) => ({ ...speaker })),
     };
 
     try {
@@ -610,7 +1182,7 @@
     elements.apiKey.value = "";
     elements.apiKey.type = "password";
     elements.keyVisibilityLabel.textContent = "Показать";
-    elements.keyVisibilityIcon.setAttribute("href", "#icon-eye");
+    setIcon(elements.keyVisibilityIcon, "#icon-eye");
     elements.apiError.hidden = true;
     elements.rememberKey.checked = state.keySaved;
     elements.forgetKey.hidden = !state.hasApiKey;
@@ -638,7 +1210,6 @@
       showToast(state.keySaved ? "API подключён, ключ сохранён в системном хранилище." : "API подключён на текущий сеанс.", "success");
       announce("Fish Audio подключён.");
       refreshModels();
-      loadVoices();
     } catch (error) {
       elements.apiError.textContent = `Не удалось подключиться: ${errorText(error)}`;
       elements.apiError.hidden = false;
@@ -662,14 +1233,86 @@
     }
   }
 
+  function updatePlayerFromAudio() {
+    const current = elements.audio.currentTime;
+    const duration = elements.audio.duration;
+    elements.playerCurrent.textContent = formatDuration(current);
+    if (Number.isFinite(duration)) {
+      elements.playerDuration.textContent = formatDuration(duration);
+      const progress = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
+      elements.playerSeek.value = String(Math.round(progress * 10));
+      elements.playerSeek.style.setProperty("--seek-progress", `${progress}%`);
+    }
+    updateActiveTiming();
+  }
+
   function bindEvents() {
+    document.addEventListener("pointerdown", () => document.body.classList.add("using-pointer"), true);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Tab") document.body.classList.remove("using-pointer");
+    }, true);
+
     elements.source.addEventListener("input", updateCharacterCount);
-    elements.model.addEventListener("input", () => {
-      elements.model.removeAttribute("aria-invalid");
+    elements.modelSelect.addEventListener("change", () => {
+      if (elements.modelSelect.value === "__manual__") {
+        state.manualModel = true;
+        elements.manualModelGroup.hidden = false;
+        elements.manualModelToggle.setAttribute("aria-expanded", "true");
+        elements.manualModelToggle.textContent = "Выбрать из каталога";
+        if (!elements.manualModelInput.value) elements.manualModelInput.value = state.model;
+        elements.manualModelInput.focus();
+      } else {
+        state.manualModel = false;
+        state.model = elements.modelSelect.value;
+        elements.manualModelGroup.hidden = true;
+        elements.manualModelToggle.setAttribute("aria-expanded", "false");
+        elements.manualModelToggle.textContent = "Ввести ID вручную";
+      }
+      elements.modelSelect.removeAttribute("aria-invalid");
       elements.modelError.hidden = true;
+      schedulePreferencesSave();
     });
-    elements.model.addEventListener("change", schedulePreferencesSave);
-    elements.instructions.addEventListener("change", schedulePreferencesSave);
+    elements.manualModelInput.addEventListener("input", () => {
+      state.model = elements.manualModelInput.value.trim();
+      elements.modelSelect.removeAttribute("aria-invalid");
+      elements.modelError.hidden = true;
+      schedulePreferencesSave();
+    });
+    elements.manualModelToggle.addEventListener("click", () => {
+      if (state.manualModel) {
+        state.manualModel = false;
+        elements.manualModelGroup.hidden = true;
+        elements.manualModelToggle.setAttribute("aria-expanded", "false");
+        elements.manualModelToggle.textContent = "Ввести ID вручную";
+        if (state.models.length && !state.models.some((model) => model.id === state.model)) {
+          state.model = state.defaultModel || state.models[0].id;
+        }
+        renderModelOptions();
+        elements.modelSelect.focus();
+      } else {
+        state.manualModel = true;
+        elements.manualModelInput.value = state.model;
+        elements.manualModelGroup.hidden = false;
+        elements.manualModelToggle.setAttribute("aria-expanded", "true");
+        elements.manualModelToggle.textContent = "Выбрать из каталога";
+        elements.manualModelInput.focus();
+      }
+      schedulePreferencesSave();
+    });
+    elements.refreshModels.addEventListener("click", refreshModels);
+    elements.voicePicker.addEventListener("click", () => {
+      openVoiceLibrary({ type: "single", index: -1 });
+    });
+    elements.multiSpeakerToggle.addEventListener("change", () => {
+      setMultiSpeaker(elements.multiSpeakerToggle.checked);
+    });
+    elements.addSpeaker.addEventListener("click", () => {
+      if (state.speakers.length >= 6) {
+        showToast("Можно добавить не больше шести спикеров.");
+        return;
+      }
+      openVoiceLibrary({ type: "speaker", index: -1 });
+    });
     elements.format.addEventListener("change", () => {
       updateFormatHint();
       schedulePreferencesSave();
@@ -689,24 +1332,7 @@
       updateRange();
       schedulePreferencesSave();
     });
-    elements.voiceSelect.addEventListener("change", () => {
-      state.voiceId = selectedVoice().id;
-      state.voiceTitle = selectedVoice().title;
-      schedulePreferencesSave();
-    });
-    elements.voiceSearch.addEventListener("input", () => {
-      window.clearTimeout(state.searchTimer);
-      state.searchTimer = window.setTimeout(() => loadVoices(), 350);
-    });
-    elements.voiceSearch.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        window.clearTimeout(state.searchTimer);
-        loadVoices();
-      }
-    });
-    elements.moreVoices.addEventListener("click", () => loadVoices(state.voicePage + 1, true));
-    elements.refreshModels.addEventListener("click", refreshModels);
+    elements.instructions.addEventListener("change", schedulePreferencesSave);
     elements.form.addEventListener("submit", (event) => {
       event.preventDefault();
       generate();
@@ -729,17 +1355,15 @@
     elements.retry.addEventListener("click", () => elements.form.requestSubmit());
     elements.saveAudio.addEventListener("click", () => saveResult("audio"));
     elements.saveTimings.addEventListener("click", () => saveResult("timings"));
-    elements.audio.addEventListener("timeupdate", updateActiveTiming);
-    elements.audio.addEventListener("seeked", updateActiveTiming);
-    elements.audio.addEventListener("loadedmetadata", updateResultMeta);
-    elements.audio.addEventListener("error", () => {
-      if (elements.audio.getAttribute("src")) showToast("Плеер не смог прочитать это аудио. Сохраните файл и попробуйте другой проигрыватель.", "error");
+
+    elements.themeToggle.addEventListener("click", cycleTheme);
+    const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
+    colorScheme.addEventListener("change", () => {
+      if (state.theme === "system") applyTheme("system");
     });
+
     elements.openApi.addEventListener("click", openApiDialog);
     elements.closeApi.addEventListener("click", () => elements.apiDialog.close());
-    elements.apiDialog.addEventListener("toggle", () => {
-      document.documentElement.classList.toggle("dialog-open", elements.apiDialog.open);
-    });
     elements.apiForm.addEventListener("submit", connect);
     elements.apiKey.addEventListener("input", () => {
       elements.apiKey.removeAttribute("aria-invalid");
@@ -749,7 +1373,7 @@
       const show = elements.apiKey.type === "password";
       elements.apiKey.type = show ? "text" : "password";
       elements.keyVisibilityLabel.textContent = show ? "Скрыть" : "Показать";
-      elements.keyVisibilityIcon.setAttribute("href", show ? "#icon-eye-off" : "#icon-eye");
+      setIcon(elements.keyVisibilityIcon, show ? "#icon-eye-off" : "#icon-eye");
     });
     elements.forgetKey.addEventListener("click", async () => {
       if (!window.confirm("Удалить API-ключ из приложения и системного хранилища?")) return;
@@ -757,6 +1381,7 @@
         await api("ForgetAPIKey");
         state.hasApiKey = false;
         state.keySaved = false;
+        closeVoiceLibrary();
         syncConnection();
         elements.apiDialog.close();
         showToast("API-ключ удалён.");
@@ -765,18 +1390,144 @@
         elements.apiError.hidden = false;
       }
     });
+
+    elements.closeVoiceDialog.addEventListener("click", closeVoiceLibrary);
+    elements.librarySearch.addEventListener("input", () => {
+      window.clearTimeout(state.searchTimer);
+      state.searchTimer = window.setTimeout(() => loadLibrary(1, false), 350);
+    });
+    elements.librarySearch.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        window.clearTimeout(state.searchTimer);
+        loadLibrary(1, false);
+      }
+    });
+    elements.libraryRefresh.addEventListener("click", () => loadLibrary(1, false));
+    elements.libraryMore.addEventListener("click", () => loadLibrary(state.library.page + 1, true));
+    elements.libraryDefault.addEventListener("click", () => {
+      setVoice("", "", "");
+      pauseVoicePreview();
+      state.library.target = null;
+      schedulePreferencesSave();
+      closeVoiceLibrary();
+    });
+    elements.previewAudio.addEventListener("playing", () => {
+      state.preview.playing = true;
+      state.preview.loading = false;
+      updatePreviewButtons();
+    });
+    elements.previewAudio.addEventListener("pause", () => {
+      state.preview.playing = false;
+      updatePreviewButtons();
+    });
+    elements.previewAudio.addEventListener("waiting", () => {
+      state.preview.loading = true;
+      updatePreviewButtons();
+    });
+    elements.previewAudio.addEventListener("canplay", () => {
+      state.preview.loading = false;
+      updatePreviewButtons();
+    });
+    elements.previewAudio.addEventListener("ended", () => {
+      state.preview.playing = false;
+      state.preview.loading = false;
+      updatePreviewButtons();
+    });
+    elements.previewAudio.addEventListener("error", () => {
+      if (!elements.previewAudio.getAttribute("src")) return;
+      state.preview.playing = false;
+      state.preview.loading = false;
+      updatePreviewButtons();
+      showToast("Не удалось загрузить готовый пример голоса.", "error");
+    });
+
+    elements.audio.addEventListener("play", () => {
+      setIcon(elements.playerToggleIcon, "#icon-pause");
+      elements.playerToggle.setAttribute("aria-label", "Поставить аудио на паузу");
+    });
+    elements.audio.addEventListener("pause", () => {
+      setIcon(elements.playerToggleIcon, "#icon-play");
+      elements.playerToggle.setAttribute("aria-label", "Воспроизвести аудио");
+    });
+    elements.audio.addEventListener("ended", () => {
+      setIcon(elements.playerToggleIcon, "#icon-play");
+      elements.playerToggle.setAttribute("aria-label", "Воспроизвести аудио с начала");
+      elements.timingPosition.textContent = "Воспроизведение завершено.";
+      setActiveTiming(-1);
+    });
+    elements.audio.addEventListener("waiting", () => {
+      elements.playerToggle.setAttribute("aria-busy", "true");
+    });
+    elements.audio.addEventListener("canplay", () => {
+      elements.playerToggle.removeAttribute("aria-busy");
+    });
+    elements.audio.addEventListener("timeupdate", updatePlayerFromAudio);
+    elements.audio.addEventListener("loadedmetadata", () => {
+      elements.playerToggle.removeAttribute("aria-busy");
+      updatePlayerFromAudio();
+      updateResultMeta();
+    });
+    elements.audio.addEventListener("error", () => {
+      if (elements.audio.getAttribute("src")) showToast("Плеер не смог прочитать это аудио. Сохраните файл и попробуйте другой проигрыватель.", "error");
+    });
+
+    elements.playerToggle.addEventListener("click", () => {
+      if (!elements.audio.getAttribute("src")) return;
+      if (elements.audio.paused) {
+        elements.audio.play().catch((error) => showToast(`Не удалось запустить воспроизведение: ${errorText(error)}`, "error"));
+      } else {
+        elements.audio.pause();
+      }
+    });
+    elements.playerMute.addEventListener("click", () => {
+      elements.audio.muted = !elements.audio.muted;
+      setIcon(elements.playerMuteIcon, elements.audio.muted ? "#icon-volume-off" : "#icon-volume");
+      elements.playerMute.setAttribute("aria-label", elements.audio.muted ? "Включить звук" : "Выключить звук");
+    });
+    elements.playerSeek.addEventListener("input", () => {
+      const duration = elements.audio.duration;
+      if (!Number.isFinite(duration)) return;
+      elements.audio.currentTime = (Number(elements.playerSeek.value) / 1000) * duration;
+      elements.playerCurrent.textContent = formatDuration(elements.audio.currentTime);
+      elements.playerSeek.style.setProperty("--seek-progress", `${Number(elements.playerSeek.value) / 10}%`);
+      updateActiveTiming();
+    });
+
+    elements.apiDialog.addEventListener("toggle", syncDialogLock);
+    elements.voiceDialog.addEventListener("toggle", () => {
+      syncDialogLock();
+      if (!elements.voiceDialog.open) {
+        pauseVoicePreview();
+        state.library.target = null;
+      }
+    });
+    elements.voiceDialog.addEventListener("click", (event) => {
+      if (event.target === elements.voiceDialog) closeVoiceLibrary();
+    });
+
     window.addEventListener("beforeunload", () => {
       window.clearTimeout(state.searchTimer);
       window.clearTimeout(state.spinnerTimer);
+      window.clearTimeout(state.preferencesTimer);
+      pauseVoicePreview();
       if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
     });
   }
 
+  function syncDialogLock() {
+    const open = elements.apiDialog.open || elements.voiceDialog.open;
+    document.documentElement.classList.toggle("dialog-open", open);
+  }
+
   async function init() {
+    applyTheme(state.theme);
+    document.documentElement.style.removeProperty("background");
     bindEvents();
     updateCharacterCount();
     updateRange();
     updateFormatHint();
+    syncSpeakerUI();
 
     if (!backend) {
       elements.bridgeError.hidden = false;
@@ -789,7 +1540,6 @@
       applyState(initial);
       if (initial.startupError) showToast(initial.startupError, "error");
       await refreshModels();
-      if (state.hasApiKey) await loadVoices();
     } catch (error) {
       elements.bridgeError.hidden = false;
       elements.bridgeError.querySelector("p").textContent = errorText(error);

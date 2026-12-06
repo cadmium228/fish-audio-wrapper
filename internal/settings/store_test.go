@@ -3,6 +3,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -27,13 +28,19 @@ func TestStoreRoundTrip(t *testing.T) {
 	updated := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	want := Data{
 		Preferences: Preferences{
-			Model:        "provider-model",
-			VoiceID:      "voice-id",
-			VoiceTitle:   "Voice",
-			Format:       "wav",
-			Speed:        1.25,
-			WordTiming:   true,
-			Instructions: "calm delivery",
+			Model:           "provider-model",
+			VoiceID:         "voice-id",
+			VoiceTitle:      "Voice",
+			VoiceCoverImage: "https://example.test/cover.jpg",
+			Format:          "wav",
+			Speed:           1.25,
+			WordTiming:      true,
+			Instructions:    "calm delivery",
+			MultiSpeaker:    true,
+			Speakers: []Speaker{
+				{ID: "voice-id", Title: "Voice"},
+				{ID: "voice-two", Title: "Second"},
+			},
 		},
 		Models:          []fishaudio.Model{{ID: "provider-model"}},
 		DefaultModel:    "provider-model",
@@ -46,7 +53,7 @@ func TestStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if got.Preferences != want.Preferences {
+	if !reflect.DeepEqual(got.Preferences, want.Preferences) {
 		t.Fatalf("preferences = %+v, want %+v", got.Preferences, want.Preferences)
 	}
 	if len(got.Models) != 1 || got.Models[0].ID != "provider-model" {

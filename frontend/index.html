@@ -4,9 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Настольная обёртка Fish Audio для синтеза речи с выбором голоса, модели и word-level таймингами.">
-  <meta name="theme-color" content="#f5f5f7">
+  <meta name="theme-color" content="#f5f5f7" id="theme-color">
   <title>Fish.audio Wrapper</title>
-  <script>document.documentElement.classList.replace("no-js", "js");</script>
+  <script>
+    (function () {
+      document.documentElement.classList.replace("no-js", "js");
+      var stored = null;
+      try { stored = localStorage.getItem("fish-wrapper-theme"); } catch (error) {}
+      var preference = stored === "light" || stored === "dark" ? stored : "system";
+      var dark = preference === "dark" || (preference === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      if (dark) document.documentElement.dataset.theme = "dark";
+      document.documentElement.style.background = dark ? "#000000" : "#f5f5f7";
+      document.getElementById("theme-color").setAttribute("content", dark ? "#000000" : "#f5f5f7");
+    }());
+  </script>
   <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/onest-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/tokens.css">
@@ -48,8 +59,45 @@
     </symbol>
     <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
     <symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="icon-clock" viewBox="0 0 24 24">
       <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+    </symbol>
+    <symbol id="icon-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+    </symbol>
+    <symbol id="icon-moon" viewBox="0 0 24 24">
+      <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/>
+    </symbol>
+    <symbol id="icon-monitor" viewBox="0 0 24 24">
+      <rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8m-4-4v4"/>
+    </symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9Z"/></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></symbol>
+    <symbol id="icon-volume" viewBox="0 0 24 24">
+      <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.384 3.383A.705.705 0 0 0 11 19.298Zm5 4.298a5 5 0 0 1 0 6m3.364 3.364a9 9 0 0 0 0-12.728"/>
+    </symbol>
+    <symbol id="icon-volume-off" viewBox="0 0 24 24">
+      <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.384 3.383A.705.705 0 0 0 11 19.298Zm10-1.298-6-6m0 6 6-6"/>
+    </symbol>
+    <symbol id="icon-users" viewBox="0 0 24 24">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
+    </symbol>
+    <symbol id="icon-user-plus" viewBox="0 0 24 24">
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6m3-3h-6"/>
+    </symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24">
+      <path d="M3 6h18m-2 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+    </symbol>
+    <symbol id="icon-mic" viewBox="0 0 24 24">
+      <path d="M12 19v3M8 22h8M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+    </symbol>
+    <symbol id="icon-sliders" viewBox="0 0 24 24">
+      <path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6"/>
+    </symbol>
+    <symbol id="icon-library" viewBox="0 0 24 24">
+      <path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/>
     </symbol>
   </svg>
 
@@ -64,6 +112,9 @@
         <span class="brand-name">Fish.audio <span>Wrapper</span></span>
       </div>
       <div class="header-actions">
+        <button class="icon-button theme-button" id="theme-toggle" type="button" aria-label="Тема: системная" title="Тема: системная">
+          <svg class="icon" aria-hidden="true"><use id="theme-icon" href="#icon-monitor"/></svg>
+        </button>
         <div class="connection-status" id="connection-status" data-state="offline">
           <span class="status-dot" aria-hidden="true"></span>
           <span id="connection-label">Ключ не добавлен</span>
@@ -108,6 +159,11 @@
             <span class="field-error" id="source-error" role="alert" hidden>Введите текст для озвучки.</span>
           </div>
 
+          <div class="speaker-insert" id="speaker-insert" hidden>
+            <span class="speaker-insert-label">Вставить реплику</span>
+            <div class="speaker-insert-buttons" id="speaker-insert-buttons"></div>
+          </div>
+
           <details class="instructions" id="instructions-details">
             <summary>
               <span>
@@ -139,37 +195,65 @@
         <section class="panel settings-panel" aria-labelledby="settings-title">
           <div class="panel-heading">
             <h2 id="settings-title">Голос и модель</h2>
-            <span class="settings-caption">Без встроенного каталога</span>
+            <span class="settings-caption">Из OpenAPI</span>
           </div>
 
           <div class="field-group">
-            <label class="field-label" for="model-input">Модель</label>
+            <label class="field-label" for="model-select">Модель</label>
             <div class="input-with-action">
-              <input id="model-input" name="model" type="text" list="model-options" autocomplete="off" spellcheck="false" required aria-describedby="model-hint model-error" placeholder="Введите ID или обновите каталог">
+              <select id="model-select" name="model" required aria-describedby="model-hint model-error">
+                <option value="">Загрузка каталога…</option>
+              </select>
               <button class="icon-button" id="refresh-models" type="button" aria-label="Обновить список моделей" title="Обновить список моделей" data-requires-backend>
                 <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
               </button>
             </div>
-            <datalist id="model-options"></datalist>
-            <p class="field-hint" id="model-hint">Список загружается из OpenAPI Fish Audio.</p>
-            <p class="field-error" id="model-error" role="alert" hidden>Выберите или введите ID модели.</p>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="voice-search">Поиск голоса</label>
-            <div class="input-with-icon">
-              <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
-              <input id="voice-search" type="search" autocomplete="off" aria-describedby="voice-hint" placeholder="Найти в библиотеке…" disabled>
+            <button class="text-button model-manual-toggle" id="manual-model-toggle" type="button" aria-expanded="false" aria-controls="manual-model-group">Ввести ID вручную</button>
+            <div class="manual-model-group" id="manual-model-group" hidden>
+              <label class="field-label" for="manual-model-input">ID модели</label>
+              <input id="manual-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="Например, ID из каталога Fish Audio">
             </div>
+            <p class="field-hint" id="model-hint">Список загружается из OpenAPI Fish Audio.</p>
+            <p class="field-error" id="model-error" role="alert" hidden>Выберите модель или введите её ID.</p>
           </div>
 
-          <div class="field-group">
-            <label class="field-label" for="voice-select">Голос</label>
-            <select id="voice-select" aria-describedby="voice-hint" disabled>
-              <option value="">Голос по умолчанию Fish Audio</option>
-            </select>
-            <p class="field-hint" id="voice-hint">Добавьте API-ключ, чтобы загрузить библиотеку.</p>
-            <button class="text-button" id="more-voices" type="button" hidden>Показать ещё</button>
+          <div class="field-group" id="single-voice-group">
+            <span class="field-label">Голос</span>
+            <button class="voice-picker" id="voice-picker" type="button" aria-haspopup="dialog">
+              <span class="voice-avatar" id="voice-picker-avatar" aria-hidden="true">
+                <svg class="icon"><use href="#icon-mic"/></svg>
+              </span>
+              <span class="voice-picker-copy">
+                <strong id="voice-picker-name">Голос по умолчанию Fish Audio</strong>
+                <span id="voice-picker-hint">Выбрать и прослушать можно без ключа</span>
+              </span>
+              <svg class="icon voice-picker-chevron" aria-hidden="true"><use href="#icon-chevron-right"/></svg>
+            </button>
+          </div>
+
+          <label class="option-toggle" for="multi-speaker-toggle">
+            <span class="toggle-copy">
+              <strong>Несколько спикеров</strong>
+              <span>Диалог с разными голосами</span>
+            </span>
+            <span class="switch">
+              <input id="multi-speaker-toggle" type="checkbox" role="switch" aria-label="Несколько спикеров" aria-describedby="multi-speaker-description">
+              <span class="switch-track" aria-hidden="true"><span></span></span>
+            </span>
+            <span class="toggle-state" id="multi-speaker-state">Выкл</span>
+          </label>
+          <span class="sr-only" id="multi-speaker-description">Размечайте реплики тегами спикеров в тексте</span>
+
+          <div class="speakers-group" id="speakers-group" hidden>
+            <div class="speakers-heading">
+              <span class="field-label">Спикеры</span>
+              <button class="text-button" id="add-speaker" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#icon-user-plus"/></svg>
+                <span>Добавить</span>
+              </button>
+            </div>
+            <div class="speaker-list" id="speaker-list" role="list"></div>
+            <p class="field-hint">Реплики размечаются тегами <code>&lt;|speaker:0|&gt;</code>, <code>&lt;|speaker:1|&gt;</code>. Кнопки вставки — под текстом.</p>
           </div>
 
           <div class="settings-row">
@@ -187,13 +271,10 @@
             <div class="field-group speed-group">
               <div class="speed-label-row">
                 <label class="field-label" for="speed-range">Скорость</label>
-                <div class="speed-number-wrap">
-                  <input class="num" id="speed-number" type="number" min="0.5" max="2" step="0.05" value="1" aria-label="Скорость в числовом виде">
-                  <span aria-hidden="true">×</span>
-                </div>
+                <input class="speed-number num" id="speed-number" type="number" min="0.5" max="2" step="0.05" value="1" aria-label="Скорость в числовом виде">
               </div>
-              <input class="range" id="speed-range" type="range" min="0.5" max="2" step="0.05" value="1" aria-valuetext="1,00 раза">
-              <p class="field-hint">От 0,50× до 2,00×</p>
+              <input class="range" id="speed-range" type="range" min="0.5" max="2" step="0.05" value="1" aria-valuetext="1,00">
+              <p class="field-hint">От 0,50 до 2,00</p>
             </div>
           </div>
 
@@ -248,7 +329,7 @@
       </div>
 
       <div class="result-loading" id="result-loading" hidden>
-        <svg class="icon spinner is-visible" aria-hidden="true"><use href="#icon-refresh"/></svg>
+        <svg class="icon spinner" aria-hidden="true"><use href="#icon-refresh"/></svg>
         <div>
           <strong>Создаём аудио…</strong>
           <p>Длинный текст может занять больше времени. Введённые данные сохранятся при ошибке.</p>
@@ -256,7 +337,18 @@
       </div>
 
       <div class="result-ready" id="result-ready" hidden>
-        <audio id="audio-player" controls preload="metadata"></audio>
+        <div class="audio-player" id="audio-player-shell">
+          <button class="icon-button player-button" id="player-toggle" type="button" aria-label="Воспроизвести аудио">
+            <svg class="icon" aria-hidden="true"><use id="player-toggle-icon" href="#icon-play"/></svg>
+          </button>
+          <span class="player-time num" id="player-current">0:00</span>
+          <input class="player-seek" id="player-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Позиция воспроизведения">
+          <span class="player-time num" id="player-duration">0:00</span>
+          <button class="icon-button player-button" id="player-mute" type="button" aria-label="Выключить звук">
+            <svg class="icon" aria-hidden="true"><use id="player-mute-icon" href="#icon-volume"/></svg>
+          </button>
+          <audio id="audio-player" class="audio-element" preload="metadata"></audio>
+        </div>
         <div class="pcm-notice" id="pcm-notice" hidden>
           <svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg>
           <p>PCM — сырые аудиоданные без контейнера. Предпрослушивание недоступно, но файл можно сохранить.</p>
@@ -273,7 +365,7 @@
           <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
         </summary>
         <div class="timings-content">
-          <p class="field-hint">Нажмите на слово, чтобы перейти к его началу. Время указано в секундах.</p>
+          <p class="field-hint">Нажмите на слово, чтобы озвучить его с начала. Время указано в секундах.</p>
           <div class="timing-words" id="timing-words"></div>
           <p class="timing-position num" id="timing-position">Выберите слово или запустите воспроизведение.</p>
         </div>
@@ -283,7 +375,7 @@
     <p class="privacy-note">Текст и настройки генерации отправляются только в Fish Audio. Текст черновика не сохраняется на диск.</p>
   </main>
 
-  <dialog class="api-dialog" id="api-dialog" aria-labelledby="api-title">
+  <dialog class="modal-dialog" id="api-dialog" aria-labelledby="api-title">
     <form id="api-form" novalidate>
       <div class="dialog-heading">
         <div>
@@ -325,6 +417,50 @@
         </button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="modal-dialog voice-dialog" id="voice-library-dialog" aria-labelledby="voice-library-title">
+    <div class="voice-dialog-content">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="voice-library-title">Библиотека голосов</h2>
+          <p id="voice-library-subtitle">Прослушайте готовый пример и выберите голос.</p>
+        </div>
+        <button class="icon-button" id="close-voice-library" type="button" aria-label="Закрыть библиотеку голосов">
+          <svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>
+        </button>
+      </div>
+
+      <div class="library-toolbar">
+        <div class="input-with-icon library-search">
+          <svg class="icon" aria-hidden="true"><use href="#icon-search"/></svg>
+          <input id="library-voice-search" type="search" autocomplete="off" placeholder="Поиск по названию, тегу или описанию…" aria-label="Поиск голоса">
+        </div>
+        <button class="icon-button" id="library-refresh" type="button" aria-label="Обновить библиотеку голосов" title="Обновить библиотеку">
+          <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
+        </button>
+      </div>
+
+      <div class="library-status">
+        <span id="library-status" role="status">Загружаем библиотеку…</span>
+      </div>
+
+      <div class="voice-grid" id="voice-grid" role="list"></div>
+
+      <div class="library-state" id="library-state" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#icon-library"/></svg>
+        <div>
+          <strong id="library-state-title">Здесь появятся голоса</strong>
+          <p id="library-state-text">Найдите голос или обновите библиотеку.</p>
+        </div>
+      </div>
+
+      <div class="library-footer">
+        <button class="button button-secondary button-compact" id="library-default" type="button" hidden>Голос по умолчанию</button>
+        <button class="button button-secondary button-compact" id="library-more" type="button" hidden>Показать ещё</button>
+      </div>
+      <audio id="voice-preview-audio" class="audio-element" preload="none"></audio>
+    </div>
   </dialog>
 
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>

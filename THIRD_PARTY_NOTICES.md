@@ -12,6 +12,7 @@ Fish.audio Wrapper includes or links the following third-party components. The c
 | [go-webview2](https://github.com/wailsapp/go-webview2) | v1.0.22 | MIT | [GO-WEBVIEW2-MIT.txt](licenses/GO-WEBVIEW2-MIT.txt) |
 | [go-winloader](https://github.com/jchv/go-winloader) | 2021-07-11 | ISC | [GO-WINLOADER-ISC.txt](licenses/GO-WINLOADER-ISC.txt) |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | v0.48.0 | BSD 3-Clause | [X-SYS-BSD-3-CLAUSE.txt](licenses/X-SYS-BSD-3-CLAUSE.txt) |
+| [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) | v0.41.0 | BSD 3-Clause | [X-IMAGE-BSD-3-CLAUSE.txt](licenses/X-IMAGE-BSD-3-CLAUSE.txt) |
 
 Additional Go modules listed in `go.sum` are transitive build dependencies. Their license metadata remains available from the respective module repositories through `go mod download`.
 

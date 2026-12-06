@@ -15,14 +15,23 @@ import (
 
 const maxConfigSize = 4 << 20
 
+type Speaker struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	CoverImage string `json:"coverImage"`
+}
+
 type Preferences struct {
-	Model        string  `json:"model"`
-	VoiceID      string  `json:"voiceId"`
-	VoiceTitle   string  `json:"voiceTitle"`
-	Format       string  `json:"format"`
-	Speed        float64 `json:"speed"`
-	WordTiming   bool    `json:"wordTiming"`
-	Instructions string  `json:"instructions"`
+	Model           string    `json:"model"`
+	VoiceID         string    `json:"voiceId"`
+	VoiceTitle      string    `json:"voiceTitle"`
+	VoiceCoverImage string    `json:"voiceCoverImage"`
+	Format          string    `json:"format"`
+	Speed           float64   `json:"speed"`
+	WordTiming      bool      `json:"wordTiming"`
+	Instructions    string    `json:"instructions"`
+	MultiSpeaker    bool      `json:"multiSpeaker"`
+	Speakers        []Speaker `json:"speakers"`
 }
 
 type Data struct {

@@ -35,16 +35,28 @@ func (c *Client) Generate(ctx context.Context, request GenerateRequest) (Result,
 	if instructions := strings.TrimSpace(request.Instructions); instructions != "" {
 		text = "[" + instructions + "]\n" + text
 	}
+	voiceIDs := make([]string, 0, len(request.VoiceIDs))
+	for _, voiceID := range request.VoiceIDs {
+		if voiceID = strings.TrimSpace(voiceID); voiceID != "" {
+			voiceIDs = append(voiceIDs, voiceID)
+		}
+	}
+	var referenceID any
+	if len(voiceIDs) > 0 {
+		referenceID = voiceIDs
+	} else if voiceID := strings.TrimSpace(request.VoiceID); voiceID != "" {
+		referenceID = voiceID
+	}
 	payload := struct {
 		Text        string `json:"text"`
-		ReferenceID string `json:"reference_id,omitempty"`
+		ReferenceID any    `json:"reference_id,omitempty"`
 		Format      string `json:"format"`
 		Prosody     struct {
 			Speed float64 `json:"speed"`
 		} `json:"prosody"`
 	}{
 		Text:        text,
-		ReferenceID: request.VoiceID,
+		ReferenceID: referenceID,
 		Format:      format,
 	}
 	payload.Prosody.Speed = request.Speed

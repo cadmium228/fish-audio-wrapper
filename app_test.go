@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -140,7 +141,7 @@ func TestGenerateRequiresAPIKeyAndStoresResult(t *testing.T) {
 	defer target.Close()
 
 	app, _, _ := newTestApp(t, server.URL)
-	_, err := app.Generate(fishaudio.GenerateRequest{Text: "hello", Model: "model", Format: "mp3", Speed: 1})
+	_, err := app.Generate(GenerationInput{Text: "hello", Model: "model", Format: "mp3", Speed: 1})
 	if err == nil || !strings.Contains(err.Error(), "API-ключ") {
 		t.Fatalf("Generate without key error = %v", err)
 	}
@@ -148,7 +149,7 @@ func TestGenerateRequiresAPIKeyAndStoresResult(t *testing.T) {
 	app.client = fishaudio.NewClient(target.URL, nil)
 	app.client.SetAPIKey("key")
 	app.apiKey = "key"
-	result, err := app.Generate(fishaudio.GenerateRequest{
+	result, err := app.Generate(GenerationInput{
 		Text: "hello", Model: "model", VoiceID: "voice", VoiceTitle: "Voice",
 		Format: "mp3", Speed: 1.1,
 	})
@@ -163,5 +164,121 @@ func TestGenerateRequiresAPIKeyAndStoresResult(t *testing.T) {
 	}
 	if got := app.GetState().Preferences.VoiceTitle; got != "Voice" {
 		t.Fatalf("saved voice title = %q", got)
+	}
+}
+
+func TestGenerateMultipleSpeakers(t *testing.T) {
+	var received map[string]any
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Error(err)
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write([]byte("audio"))
+	}))
+	defer target.Close()
+
+	app, _, _ := newTestApp(t, "https://example.invalid")
+	app.client = fishaudio.NewClient(target.URL, nil)
+	app.client.SetAPIKey("key")
+	app.apiKey = "key"
+
+	speakers := []settings.Speaker{
+		{ID: "voice-a", Title: "A"},
+		{ID: "voice-b", Title: "B"},
+	}
+	result, err := app.Generate(GenerationInput{
+		Text:         "<|speaker:0|>Hello<|speaker:1|>Hi",
+		Model:        "model",
+		Format:       "mp3",
+		Speed:        1,
+		MultiSpeaker: true,
+		Speakers:     speakers,
+	})
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	if result.AudioBase64 == "" {
+		t.Fatal("result has no audio")
+	}
+	ids, ok := received["reference_id"].([]any)
+	if !ok || len(ids) != 2 || ids[0] != "voice-a" || ids[1] != "voice-b" {
+		t.Fatalf("reference_id = %#v", received["reference_id"])
+	}
+	saved := app.GetState().Preferences
+	if !saved.MultiSpeaker || len(saved.Speakers) != 2 || saved.Speakers[1].ID != "voice-b" {
+		t.Fatalf("saved preferences = %+v", saved)
+	}
+}
+
+func TestSearchVoicesWorksWithoutAPIKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("public voice request sent Authorization header")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"total": 1, "items": [{"_id": "voice-1", "type": "tts", "state": "trained", "title": "Public voice"}]}`))
+	}))
+	defer server.Close()
+
+	app, _, _ := newTestApp(t, "https://example.invalid")
+	app.client = fishaudio.NewClient(server.URL, nil)
+	page, err := app.SearchVoices("", 1)
+	if err != nil {
+		t.Fatalf("SearchVoices: %v", err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Title != "Public voice" {
+		t.Fatalf("page = %+v", page)
+	}
+}
+
+func TestGenerateMultipleSpeakersValidation(t *testing.T) {
+	app, _, _ := newTestApp(t, "https://example.invalid")
+	app.client = fishaudio.NewClient("https://example.invalid", nil)
+	app.apiKey = "key"
+	tests := []struct {
+		name    string
+		input   GenerationInput
+		message string
+	}{
+		{
+			name:    "needs two speakers",
+			input:   GenerationInput{Text: "<|speaker:0|>Hello", Model: "model", Format: "mp3", Speed: 1, MultiSpeaker: true},
+			message: "минимум два",
+		},
+		{
+			name: "needs speaker voice",
+			input: GenerationInput{Text: "<|speaker:0|>Hello", Model: "model", Format: "mp3", Speed: 1, MultiSpeaker: true,
+				Speakers: []settings.Speaker{{ID: "voice-a"}, {}}},
+			message: "выберите голос",
+		},
+		{
+			name: "needs unique voices",
+			input: GenerationInput{Text: "<|speaker:0|>Hello", Model: "model", Format: "mp3", Speed: 1, MultiSpeaker: true,
+				Speakers: []settings.Speaker{{ID: "voice-a"}, {ID: "voice-a"}}},
+			message: "нельзя назначить",
+		},
+		{
+			name: "needs speaker tags",
+			input: GenerationInput{Text: "Hello", Model: "model", Format: "mp3", Speed: 1, MultiSpeaker: true,
+				Speakers: []settings.Speaker{{ID: "voice-a"}, {ID: "voice-b"}}},
+			message: "тегами",
+		},
+		{
+			name: "unknown speaker tag",
+			input: GenerationInput{Text: "<|speaker:2|>Hello", Model: "model", Format: "mp3", Speed: 1, MultiSpeaker: true,
+				Speakers: []settings.Speaker{{ID: "voice-a"}, {ID: "voice-b"}}},
+			message: "не настроен",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := app.Generate(test.input)
+			if err == nil || !strings.Contains(strings.ToLower(err.Error()), test.message) {
+				t.Fatalf("Generate error = %v, want containing %q", err, test.message)
+			}
+		})
 	}
 }

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +22,8 @@ const (
 	credentialService = "fish-audio-wrapper"
 	credentialAccount = "api-key"
 )
+
+var speakerTagPattern = regexp.MustCompile(`<\|speaker:(\d+)\|>`)
 
 type credentialStore interface {
 	Get(service, user string) (string, error)
@@ -39,6 +43,20 @@ func (systemCredentials) Set(service, user, password string) error {
 
 func (systemCredentials) Delete(service, user string) error {
 	return keyring.Delete(service, user)
+}
+
+type GenerationInput struct {
+	Text            string             `json:"text"`
+	Instructions    string             `json:"instructions"`
+	Model           string             `json:"model"`
+	VoiceID         string             `json:"voiceId"`
+	VoiceTitle      string             `json:"voiceTitle"`
+	VoiceCoverImage string             `json:"voiceCoverImage"`
+	Format          string             `json:"format"`
+	Speed           float64            `json:"speed"`
+	WordTiming      bool               `json:"wordTiming"`
+	MultiSpeaker    bool               `json:"multiSpeaker"`
+	Speakers        []settings.Speaker `json:"speakers"`
 }
 
 type State struct {
@@ -225,30 +243,56 @@ func (a *App) RefreshModels() ([]fishaudio.Model, error) {
 }
 
 func (a *App) SearchVoices(query string, page int) (fishaudio.VoicePage, error) {
-	a.mu.RLock()
-	hasKey := a.apiKey != ""
-	a.mu.RUnlock()
-	if !hasKey {
-		return fishaudio.VoicePage{}, fmt.Errorf("сначала добавьте API-ключ")
-	}
 	return a.client.ListVoices(a.ctx, query, page, 24)
 }
 
-func (a *App) Generate(request fishaudio.GenerateRequest) (fishaudio.Result, error) {
+func (a *App) Generate(request GenerationInput) (fishaudio.Result, error) {
 	a.mu.RLock()
 	hasKey := a.apiKey != ""
 	a.mu.RUnlock()
 	if !hasKey {
 		return fishaudio.Result{}, fmt.Errorf("сначала добавьте API-ключ")
 	}
+
+	voiceIDs := make([]string, 0, len(request.Speakers))
+	if request.MultiSpeaker {
+		if len(request.Speakers) < 2 {
+			return fishaudio.Result{}, fmt.Errorf("для нескольких спикеров выберите минимум два голоса")
+		}
+		seen := make(map[string]struct{}, len(request.Speakers))
+		for index, speaker := range request.Speakers {
+			id := strings.TrimSpace(speaker.ID)
+			if id == "" {
+				return fishaudio.Result{}, fmt.Errorf("выберите голос для спикера %d", index+1)
+			}
+			if _, exists := seen[id]; exists {
+				return fishaudio.Result{}, fmt.Errorf("один голос нельзя назначить нескольким спикерам")
+			}
+			seen[id] = struct{}{}
+			voiceIDs = append(voiceIDs, id)
+		}
+		matches := speakerTagPattern.FindAllStringSubmatch(request.Text, -1)
+		if len(matches) == 0 {
+			return fishaudio.Result{}, fmt.Errorf("разметьте реплики тегами <|speaker:N|>")
+		}
+		for _, match := range matches {
+			index, err := strconv.Atoi(match[1])
+			if err != nil || index < 0 || index >= len(request.Speakers) {
+				return fishaudio.Result{}, fmt.Errorf("в тексте используется спикер %s, но такой голос не настроен", match[1])
+			}
+		}
+	}
 	if err := a.SavePreferences(settings.Preferences{
-		Model:        request.Model,
-		VoiceID:      request.VoiceID,
-		VoiceTitle:   request.VoiceTitle,
-		Format:       request.Format,
-		Speed:        request.Speed,
-		WordTiming:   request.WordTiming,
-		Instructions: request.Instructions,
+		Model:           request.Model,
+		VoiceID:         request.VoiceID,
+		VoiceTitle:      request.VoiceTitle,
+		VoiceCoverImage: request.VoiceCoverImage,
+		Format:          request.Format,
+		Speed:           request.Speed,
+		WordTiming:      request.WordTiming,
+		Instructions:    request.Instructions,
+		MultiSpeaker:    request.MultiSpeaker,
+		Speakers:        append([]settings.Speaker(nil), request.Speakers...),
 	}); err != nil {
 		return fishaudio.Result{}, err
 	}
@@ -268,7 +312,16 @@ func (a *App) Generate(request fishaudio.GenerateRequest) (fishaudio.Result, err
 		a.generationMu.Unlock()
 	}()
 
-	result, err := a.client.Generate(ctx, request)
+	result, err := a.client.Generate(ctx, fishaudio.GenerateRequest{
+		Text:         request.Text,
+		Instructions: request.Instructions,
+		Model:        request.Model,
+		VoiceID:      request.VoiceID,
+		VoiceIDs:     voiceIDs,
+		Format:       request.Format,
+		Speed:        request.Speed,
+		WordTiming:   request.WordTiming,
+	})
 	if err != nil {
 		return fishaudio.Result{}, err
 	}

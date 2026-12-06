@@ -14,11 +14,12 @@ import (
 )
 
 const (
-	defaultBaseURL = "https://api.fish.audio"
-	userAgent      = "fish-audio-wrapper/1.0"
-	maxSchemaBytes = 4 << 20
-	maxJSONBytes   = 16 << 20
-	maxErrorBytes  = 1 << 20
+	defaultBaseURL  = "https://api.fish.audio"
+	publicAssetBase = "https://public-platform.r2.fish.audio"
+	userAgent       = "fish-audio-wrapper/1.0"
+	maxSchemaBytes  = 4 << 20
+	maxJSONBytes    = 16 << 20
+	maxErrorBytes   = 1 << 20
 )
 
 // Model describes a TTS model advertised by the API schema.
@@ -26,12 +27,22 @@ type Model struct {
 	ID string `json:"id"`
 }
 
+type VoiceSample struct {
+	Title    string `json:"title"`
+	Text     string `json:"text"`
+	AudioURL string `json:"audioUrl"`
+}
+
 // Voice is a voice that can be passed to Generate as VoiceID.
 type Voice struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	Languages []string `json:"languages"`
-	TaskCount int      `json:"taskCount"`
+	ID          string        `json:"id"`
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	CoverImage  string        `json:"coverImage"`
+	Languages   []string      `json:"languages"`
+	Tags        []string      `json:"tags"`
+	TaskCount   int           `json:"taskCount"`
+	Samples     []VoiceSample `json:"samples"`
 }
 
 // VoicePage contains one page of voices and the API's unfiltered total.
@@ -50,14 +61,14 @@ type WordTiming struct {
 
 // GenerateRequest contains text-to-speech input and output options.
 type GenerateRequest struct {
-	Text         string  `json:"text"`
-	Instructions string  `json:"instructions,omitempty"`
-	Model        string  `json:"model"`
-	VoiceID      string  `json:"voiceId,omitempty"`
-	VoiceTitle   string  `json:"voiceTitle,omitempty"`
-	Format       string  `json:"format"`
-	Speed        float64 `json:"speed"`
-	WordTiming   bool    `json:"wordTiming"`
+	Text         string   `json:"text"`
+	Instructions string   `json:"instructions,omitempty"`
+	Model        string   `json:"model"`
+	VoiceID      string   `json:"voiceId,omitempty"`
+	VoiceIDs     []string `json:"voiceIds,omitempty"`
+	Format       string   `json:"format"`
+	Speed        float64  `json:"speed"`
+	WordTiming   bool     `json:"wordTiming"`
 }
 
 // Result contains generated audio and optional alignment data.
@@ -209,12 +220,20 @@ func (c *Client) ListVoices(ctx context.Context, query string, page, pageSize in
 	}
 	var payload struct {
 		Items []struct {
-			ID        string   `json:"_id"`
-			Type      string   `json:"type"`
-			State     string   `json:"state"`
-			Title     string   `json:"title"`
-			Languages []string `json:"languages"`
-			TaskCount int      `json:"task_count"`
+			ID          string   `json:"_id"`
+			Type        string   `json:"type"`
+			State       string   `json:"state"`
+			Title       string   `json:"title"`
+			Description string   `json:"description"`
+			CoverImage  string   `json:"cover_image"`
+			Languages   []string `json:"languages"`
+			Tags        []string `json:"tags"`
+			TaskCount   int      `json:"task_count"`
+			Samples     []struct {
+				Title string `json:"title"`
+				Text  string `json:"text"`
+				Audio string `json:"audio"`
+			} `json:"samples"`
 		} `json:"items"`
 		Total   int   `json:"total"`
 		HasMore *bool `json:"has_more"`
@@ -228,11 +247,27 @@ func (c *Client) ListVoices(ctx context.Context, query string, page, pageSize in
 		if item.ID == "" || (item.Type != "" && item.Type != "tts") || (item.State != "" && item.State != "trained") {
 			continue
 		}
+		var samples []VoiceSample
+		for _, sample := range item.Samples {
+			audioURL, ok := publicAudioURL(sample.Audio)
+			if !ok {
+				continue
+			}
+			samples = append(samples, VoiceSample{
+				Title:    sample.Title,
+				Text:     sample.Text,
+				AudioURL: audioURL,
+			})
+		}
 		result.Items = append(result.Items, Voice{
-			ID:        item.ID,
-			Title:     item.Title,
-			Languages: item.Languages,
-			TaskCount: item.TaskCount,
+			ID:          item.ID,
+			Title:       item.Title,
+			Description: item.Description,
+			CoverImage:  publicCoverURL(item.CoverImage),
+			Languages:   item.Languages,
+			Tags:        item.Tags,
+			TaskCount:   item.TaskCount,
+			Samples:     samples,
 		})
 	}
 	if payload.HasMore != nil {
@@ -241,6 +276,28 @@ func (c *Client) ListVoices(ctx context.Context, query string, page, pageSize in
 		result.HasMore = (page-1)*pageSize+len(payload.Items) < payload.Total
 	}
 	return result, nil
+}
+
+func publicCoverURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if parsed, err := url.Parse(raw); err == nil && parsed.IsAbs() {
+		if parsed.Scheme != "https" {
+			return ""
+		}
+		return parsed.String()
+	}
+	return strings.TrimRight(publicAssetBase, "/") + "/" + strings.TrimLeft(raw, "/")
+}
+
+func publicAudioURL(raw string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return "", false
+	}
+	return parsed.String(), true
 }
 
 func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {

@@ -15,13 +15,21 @@ const mockBackend = `
   let connected = true;
   let saved = false;
   let generationCancel = null;
-  const preferences = { model: "mock-model-a", voiceId: "voice-1", voiceTitle: "Александра", format: "wav", speed: 1, wordTiming: true, instructions: "" };
+  const preferences = { model: "mock-model-a", voiceId: "voice-1", voiceTitle: "Super Smash Bros. 4/Ultimate Announcer", voiceCoverImage: "https://public-platform.r2.fish.audio/coverimage/90e65eaaf50e4470b8e6d43ee6afd7d5", format: "wav", speed: 1, wordTiming: true, instructions: "", multiSpeaker: false, speakers: [] };
   const models = [{ id: "mock-model-a" }, { id: "mock-model-b" }, { id: "mock-model-long-name-for-layout" }];
   const voices = [
-    { id: "voice-1", title: "Александра", languages: ["ru", "en"], taskCount: 1200 },
-    { id: "voice-2", title: "Михаил", languages: ["ru"], taskCount: 800 },
-    { id: "voice-3", title: "A very long voice name designed to stress the layout", languages: ["en"], taskCount: 400 },
-    { id: "voice-4", title: "Дополнительный голос", languages: ["ru"], taskCount: 100 }
+    {
+      id: "voice-1",
+      title: "Super Smash Bros. 4/Ultimate Announcer",
+      description: "Sample public voice used to test the real Fish Audio preview player.",
+      coverImage: "https://public-platform.r2.fish.audio/coverimage/90e65eaaf50e4470b8e6d43ee6afd7d5",
+      languages: ["en"],
+      taskCount: 1200,
+      samples: [{ title: "Default Sample", text: "Choose your fighter!", audioUrl: "https://platform.r2.fish.audio/task/265105e4556b4c0f906b0f426de988da.mp3" }]
+    },
+    { id: "voice-2", title: "Михаил", description: "Спокойный русский голос для тестового диалога.", coverImage: "", languages: ["ru"], taskCount: 800, samples: [] },
+    { id: "voice-3", title: "A very long voice name designed to stress the layout", description: "", coverImage: "", languages: ["en"], taskCount: 400, samples: [] },
+    { id: "voice-4", title: "Дополнительный голос", description: "", coverImage: "", languages: ["ru"], taskCount: 100, samples: [] }
   ];
   const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
   const state = () => ({ preferences, models, defaultModel: "mock-model-a", hasApiKey: connected, keySaved: saved, startupError: "" });

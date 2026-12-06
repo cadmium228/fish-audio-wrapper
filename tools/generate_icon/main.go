@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"image"
 	"image/color"
@@ -8,6 +10,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+
+	xdraw "golang.org/x/image/draw"
 )
 
 const scale = 4
@@ -64,6 +68,53 @@ func main() {
 		}
 		fmt.Println(target)
 	}
+
+	iconPath := filepath.Join(root, "build", "windows", "icon.ico")
+	if err := writeICO(iconPath, icon); err != nil {
+		panic(err)
+	}
+	fmt.Println(iconPath)
+}
+
+func writeICO(path string, source *image.NRGBA) error {
+	sizes := []int{16, 24, 32, 48, 64, 128, 256}
+	images := make([][]byte, len(sizes))
+	for index, size := range sizes {
+		target := image.NewNRGBA(image.Rect(0, 0, size, size))
+		xdraw.CatmullRom.Scale(target, target.Bounds(), source, source.Bounds(), xdraw.Over, nil)
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, target); err != nil {
+			return err
+		}
+		images[index] = encoded.Bytes()
+	}
+
+	var file bytes.Buffer
+	file.Write([]byte{0, 0, 1, 0})
+	_ = binary.Write(&file, binary.LittleEndian, uint16(len(sizes)))
+	offset := 6 + 16*len(sizes)
+	for index, size := range sizes {
+		dimension := byte(size)
+		if size == 256 {
+			dimension = 0
+		}
+		file.WriteByte(dimension)
+		file.WriteByte(dimension)
+		file.WriteByte(0)
+		file.WriteByte(0)
+		_ = binary.Write(&file, binary.LittleEndian, uint16(1))
+		_ = binary.Write(&file, binary.LittleEndian, uint16(32))
+		_ = binary.Write(&file, binary.LittleEndian, uint32(len(images[index])))
+		_ = binary.Write(&file, binary.LittleEndian, uint32(offset))
+		offset += len(images[index])
+	}
+	for _, encoded := range images {
+		file.Write(encoded)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, file.Bytes(), 0o644)
 }
 
 func roundedRect(x, y, left, top, width, height, radius float64) bool {
