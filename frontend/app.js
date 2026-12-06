@@ -57,17 +57,41 @@
     apiError: byId("api-form-error"),
     voiceDialog: byId("voice-library-dialog"),
     voiceDialogTitleHint: byId("voice-library-subtitle"),
+    voiceDialogBody: byId("voice-dialog-body"),
     closeVoiceDialog: byId("close-voice-library"),
     librarySearch: byId("library-voice-search"),
     libraryRefresh: byId("library-refresh"),
     libraryStatus: byId("library-status"),
+    libraryScopeButtons: Array.from(document.querySelectorAll("[data-library-scope]")),
+    libraryFilterToggle: byId("library-filter-toggle"),
+    libraryFilters: byId("library-filters"),
+    librarySourceFilters: byId("library-source-filters"),
+    sourceFilterButtons: Array.from(document.querySelectorAll("[data-source-filter]")),
+    libraryLanguageFilters: byId("library-language-filters"),
+    filterGender: byId("filter-gender"),
+    filterAge: byId("filter-age"),
+    filterCategory: byId("filter-category"),
+    clearVoiceFilters: byId("clear-voice-filters"),
     voiceGrid: byId("voice-grid"),
     libraryState: byId("library-state"),
     libraryStateTitle: byId("library-state-title"),
     libraryStateText: byId("library-state-text"),
-    libraryMore: byId("library-more"),
     libraryDefault: byId("library-default"),
     previewAudio: byId("voice-preview-audio"),
+    openCloneDialog: byId("open-clone-dialog"),
+    cloneDialog: byId("clone-dialog"),
+    cloneForm: byId("clone-form"),
+    cloneName: byId("clone-name"),
+    cloneDescription: byId("clone-description"),
+    chooseCloneSamples: byId("choose-clone-samples"),
+    cloneFileList: byId("clone-file-list"),
+    cloneSamplesError: byId("clone-samples-error"),
+    cloneEnhance: byId("clone-enhance"),
+    cloneGenerateSample: byId("clone-generate-sample"),
+    cloneError: byId("clone-form-error"),
+    cloneSubmit: byId("clone-submit"),
+    cancelClone: byId("cancel-clone"),
+    closeCloneDialog: byId("close-clone-dialog"),
     resultBadge: byId("result-badge"),
     resultEmpty: byId("result-empty"),
     resultLoading: byId("result-loading"),
@@ -120,12 +144,25 @@
     spinnerTimer: 0,
     library: {
       target: null,
+      scope: "public",
       items: [],
       page: 1,
       total: 0,
       hasMore: false,
       request: 0,
       loading: false,
+      languages: [],
+      selectedLanguages: [],
+      sources: [],
+      gender: "",
+      age: "",
+      category: "",
+      pendingScope: "",
+    },
+    clone: {
+      files: [],
+      choosing: false,
+      pending: false,
     },
     preview: {
       id: "",
@@ -640,6 +677,118 @@
     return state.speakers.findIndex((speaker, index) => speaker.id === voiceId && index !== exceptIndex);
   }
 
+  function activeLibraryFilterCount() {
+    return state.library.selectedLanguages.length
+      + state.library.sources.length
+      + Number(Boolean(state.library.gender))
+      + Number(Boolean(state.library.age))
+      + Number(Boolean(state.library.category));
+  }
+
+  function libraryFilterTags() {
+    const tags = [];
+    if (state.library.gender) tags.push(state.library.gender);
+    if (state.library.age) tags.push(state.library.age);
+    if (state.library.category) tags.push(state.library.category);
+    return tags;
+  }
+
+  function syncLibraryFilters() {
+    elements.libraryScopeButtons.forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.libraryScope === state.library.scope));
+    });
+    elements.sourceFilterButtons.forEach((button) => {
+      button.setAttribute("aria-pressed", String(state.library.sources.includes(button.dataset.sourceFilter)));
+    });
+    elements.libraryLanguageFilters.querySelectorAll("[data-language-filter]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(state.library.selectedLanguages.includes(button.dataset.languageFilter)));
+    });
+    elements.filterGender.value = state.library.gender;
+    elements.filterAge.value = state.library.age;
+    elements.filterCategory.value = state.library.category;
+    elements.librarySourceFilters.hidden = state.library.scope !== "public";
+    const count = activeLibraryFilterCount();
+    const open = !elements.libraryFilters.hidden;
+    elements.libraryFilterToggle.dataset.active = String(count > 0);
+    elements.libraryFilterToggle.setAttribute(
+      "aria-label",
+      `${open ? "Скрыть" : "Показать"} фильтры${count > 0 ? `, активно: ${count}` : ""}`,
+    );
+  }
+
+  function languageLabel(code) {
+    try {
+      return new Intl.DisplayNames(["ru"], { type: "language" }).of(code) || code.toUpperCase();
+    } catch (error) {
+      return code.toUpperCase();
+    }
+  }
+
+  function renderLanguageFilters() {
+    elements.libraryLanguageFilters.replaceChildren();
+    if (!state.library.languages.length) {
+      const placeholder = document.createElement("span");
+      placeholder.className = "filter-placeholder";
+      placeholder.textContent = "Языки недоступны";
+      elements.libraryLanguageFilters.append(placeholder);
+      return;
+    }
+    const sorted = [...state.library.languages].sort((a, b) => languageLabel(a).localeCompare(languageLabel(b), "ru"));
+    for (const language of sorted) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "filter-chip";
+      button.dataset.languageFilter = language;
+      button.textContent = languageLabel(language);
+      button.setAttribute("aria-pressed", String(state.library.selectedLanguages.includes(language)));
+      button.addEventListener("click", () => {
+        if (state.library.selectedLanguages.includes(language)) {
+          state.library.selectedLanguages = state.library.selectedLanguages.filter((item) => item !== language);
+        } else {
+          state.library.selectedLanguages.push(language);
+        }
+        syncLibraryFilters();
+        loadLibrary(1, false);
+      });
+      elements.libraryLanguageFilters.append(button);
+    }
+  }
+
+  async function loadVoiceLanguages() {
+    if (state.library.languages.length > 0) return;
+    try {
+      const languages = await api("VoiceLanguages");
+      state.library.languages = Array.isArray(languages) ? languages : [];
+      renderLanguageFilters();
+      syncLibraryFilters();
+    } catch (error) {
+      elements.libraryLanguageFilters.replaceChildren();
+      const placeholder = document.createElement("span");
+      placeholder.className = "filter-placeholder";
+      placeholder.textContent = "Не удалось загрузить языки";
+      elements.libraryLanguageFilters.append(placeholder);
+    }
+  }
+
+  function setLibraryScope(scope) {
+    if (scope !== "public" && !state.hasApiKey) {
+      state.library.pendingScope = scope;
+      openApiDialog();
+      showToast("Для «Моих голосов», лайков и закладок нужен API-ключ.");
+      return;
+    }
+    if (state.library.scope === scope) return;
+    state.library.scope = scope;
+    if (scope !== "public") state.library.sources = [];
+    syncLibraryFilters();
+    loadLibrary(1, false);
+  }
+
+  function reloadFilteredLibrary() {
+    if (!elements.voiceDialog.open) return;
+    loadLibrary(1, false);
+  }
+
   function renderLibrary() {
     elements.voiceGrid.replaceChildren();
     const selectedId = librarySelectedVoiceId();
@@ -674,10 +823,16 @@
 
       const metaParts = [];
       if (Array.isArray(voice.languages) && voice.languages.length) {
-        metaParts.push(voice.languages.join(", ").toUpperCase());
+        metaParts.push(voice.languages.map(languageLabel).join(", "));
       }
+      if (voice.authorName === "Fish Official") metaParts.push("Fish Official");
+      if (voice.source === "pvc") metaParts.push("Professional");
+      if (voice.licensed) metaParts.push("Safe to use");
       if (voice.taskCount > 0) {
         metaParts.push(`${new Intl.NumberFormat("ru-RU").format(voice.taskCount)} ${plural(voice.taskCount, ["использование", "использования", "использований"])}`);
+      }
+      if (voice.state && voice.state !== "trained") {
+        metaParts.push(voice.state === "training" ? "Обучается" : "Недоступен");
       }
       const meta = document.createElement("span");
       meta.className = "voice-card-meta";
@@ -693,7 +848,10 @@
       const usedIndex = target?.type === "speaker"
         ? speakerUsingVoice(voice.id, target.index)
         : -1;
-      if (voice.id === selectedId) {
+      if (voice.state && voice.state !== "trained") {
+        choose.textContent = voice.state === "training" ? "Обучается" : "Недоступен";
+        choose.disabled = true;
+      } else if (voice.id === selectedId) {
         choose.textContent = "Выбран";
         choose.setAttribute("aria-pressed", "true");
       } else if (usedIndex >= 0) {
@@ -723,28 +881,36 @@
     elements.libraryState.hidden = hasItems;
     elements.voiceGrid.hidden = !hasItems;
     if (hasItems) {
-      elements.libraryStatus.textContent = `Найдено: ${state.library.total}. Загружено: ${state.library.items.length}.`;
+      elements.libraryStatus.textContent = state.library.scope === "public" || state.library.scope === "mine"
+        ? `Найдено: ${state.library.total}. Загружено: ${state.library.items.length}.`
+        : `Загружено: ${state.library.items.length}.`;
     } else if (!state.library.loading) {
+      const hasFilters = Boolean(elements.librarySearch.value.trim()) || activeLibraryFilterCount() > 0;
+      const scopeTitles = {
+        liked: "Лайкнутых голосов нет",
+        bookmarked: "Закладок нет",
+        mine: "Своих голосов нет",
+      };
       setLibraryState(
-        elements.librarySearch.value.trim() ? "Ничего не найдено" : "Голосов пока нет",
-        elements.librarySearch.value.trim()
-          ? "Попробуйте другой запрос или обновите библиотеку."
-          : "Обновите библиотеку или измените запрос.",
+        hasFilters ? "Ничего не найдено" : (scopeTitles[state.library.scope] || "Голосов пока нет"),
+        hasFilters
+          ? "Сбросьте часть фильтров или измените запрос."
+          : (state.library.scope === "mine" ? "Создайте первый голос или измените источник." : "Обновите библиотеку или измените запрос."),
       );
     }
-    elements.libraryMore.hidden = !state.library.hasMore || state.library.loading;
     updatePreviewButtons();
+    window.requestAnimationFrame(maybeLoadMoreVoices);
   }
 
   async function loadLibrary(page = 1, append = false) {
     if (!state.library.target) return;
+    if (state.library.scope !== "public" && !state.hasApiKey) return;
     const query = elements.librarySearch.value.trim();
     const request = ++state.library.request;
     state.library.loading = true;
     elements.libraryStatus.textContent = append ? "Загружаем следующую страницу…" : "Ищем голоса…";
     elements.libraryRefresh.classList.add("is-pending");
     elements.libraryRefresh.disabled = true;
-    elements.libraryMore.hidden = true;
     if (!append) {
       pauseVoicePreview();
       state.library.items = [];
@@ -753,7 +919,15 @@
     }
 
     try {
-      const result = await api("SearchVoices", query, page);
+      const result = await api("SearchVoices", {
+        scope: state.library.scope,
+        query,
+        page,
+        pageSize: 30,
+        languages: [...state.library.selectedLanguages],
+        tags: libraryFilterTags(),
+        sources: state.library.scope === "public" ? [...state.library.sources] : [],
+      });
       if (request !== state.library.request) return;
       const items = Array.isArray(result.items) ? result.items : [];
       if (append) {
@@ -773,6 +947,7 @@
       renderLibrary();
     } catch (error) {
       if (request !== state.library.request) return;
+      state.library.hasMore = false;
       elements.libraryStatus.textContent = "Не удалось загрузить библиотеку.";
       setLibraryState("Не удалось загрузить голоса", `${errorText(error)}. Нажмите кнопку обновления или Enter в поиске.`);
       showToast(`Библиотека голосов: ${errorText(error)}`, "error");
@@ -781,25 +956,41 @@
         state.library.loading = false;
         elements.libraryRefresh.classList.remove("is-pending");
         elements.libraryRefresh.disabled = false;
-        elements.libraryMore.hidden = !state.library.hasMore;
         updatePreviewButtons();
+        window.requestAnimationFrame(maybeLoadMoreVoices);
       }
+    }
+  }
+
+  function maybeLoadMoreVoices() {
+    if (!elements.voiceDialog.open || state.library.loading || !state.library.hasMore) return;
+    const container = elements.voiceDialogBody;
+    if (elements.voiceGrid.hidden || state.library.items.length === 0 || container.scrollTop + container.clientHeight >= container.scrollHeight - 240) {
+      loadLibrary(state.library.page + 1, true);
     }
   }
 
   function openVoiceLibrary(target) {
     state.library.target = target;
+    state.library.pendingScope = "";
     state.library.items = [];
     state.library.page = 1;
     state.library.hasMore = false;
     state.library.total = 0;
     state.library.request += 1;
+    if (!state.hasApiKey && state.library.scope !== "public") {
+      state.library.scope = "public";
+      state.library.sources = [];
+    }
     elements.librarySearch.value = "";
     elements.libraryStatus.textContent = "Загружаем библиотеку…";
     elements.libraryDefault.hidden = target.type !== "single";
     elements.voiceDialogTitleHint.textContent = target.type === "speaker"
       ? `Выберите голос для ${target.index >= 0 ? `спикера ${target.index + 1}` : "нового спикера"}.`
       : "Прослушайте готовый пример и выберите голос.";
+    syncLibraryFilters();
+    renderLanguageFilters();
+    loadVoiceLanguages();
     if (!elements.voiceDialog.open) elements.voiceDialog.showModal();
     window.setTimeout(() => elements.librarySearch.focus(), 30);
     loadLibrary(1, false);
@@ -812,6 +1003,10 @@
   function chooseLibraryVoice(voice) {
     const target = state.library.target;
     if (!target) return;
+    if (voice.state && voice.state !== "trained") {
+      showToast("Этот голос ещё обучается и пока недоступен для синтеза.");
+      return;
+    }
     if (target.type === "single") {
       setVoice(voice.id, voice.title, voice.coverImage);
     } else {
@@ -830,6 +1025,137 @@
     state.library.target = null;
     schedulePreferencesSave();
     closeVoiceLibrary();
+  }
+
+  function renderCloneFiles() {
+    elements.cloneFileList.replaceChildren();
+    state.clone.files.forEach((file) => {
+      const row = document.createElement("li");
+      row.className = "clone-file-row";
+      row.append(createIcon("#icon-audio-lines"));
+      const name = document.createElement("span");
+      name.className = "clone-file-name";
+      name.textContent = file.name;
+      name.title = file.name;
+      const size = document.createElement("span");
+      size.className = "clone-file-size";
+      size.textContent = formatBytes(file.size);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "icon-button speaker-remove";
+      remove.setAttribute("aria-label", `Убрать файл ${file.name}`);
+      remove.append(createIcon("#icon-trash"));
+      remove.addEventListener("click", () => {
+        state.clone.files = state.clone.files.filter((item) => item.token !== file.token);
+        renderCloneFiles();
+      });
+      row.append(name, size, remove);
+      elements.cloneFileList.append(row);
+    });
+    elements.cloneSamplesError.textContent = "";
+    elements.cloneSamplesError.hidden = true;
+  }
+
+  function openCloneDialog() {
+    if (!state.hasApiKey) {
+      openApiDialog();
+      showToast("Для клонирования голоса нужен API-ключ.");
+      return;
+    }
+    state.clone.files = [];
+    elements.cloneName.value = "";
+    elements.cloneDescription.value = "";
+    elements.cloneEnhance.checked = true;
+    elements.cloneGenerateSample.checked = false;
+    elements.cloneError.hidden = true;
+    elements.cloneSamplesError.hidden = true;
+    renderCloneFiles();
+    if (!elements.cloneDialog.open) elements.cloneDialog.showModal();
+    window.setTimeout(() => elements.cloneName.focus(), 30);
+  }
+
+  function closeCloneDialog() {
+    if (state.clone.pending) return;
+    if (elements.cloneDialog.open) elements.cloneDialog.close();
+  }
+
+  async function chooseCloneSamples() {
+    if (state.clone.choosing) return;
+    state.clone.choosing = true;
+    setPending(elements.chooseCloneSamples, true);
+    elements.cloneSamplesError.hidden = true;
+    try {
+      const files = await api("ChooseVoiceSamples");
+      if (Array.isArray(files) && files.length > 0) {
+        state.clone.files = files;
+        renderCloneFiles();
+        announce(`Выбрано аудиофайлов: ${files.length}.`);
+      }
+    } catch (error) {
+      elements.cloneSamplesError.textContent = errorText(error);
+      elements.cloneSamplesError.hidden = false;
+    } finally {
+      state.clone.choosing = false;
+      setPending(elements.chooseCloneSamples, false);
+    }
+  }
+
+  async function submitClone(event) {
+    event.preventDefault();
+    if (state.clone.pending) return;
+    const title = elements.cloneName.value.trim();
+    if (!title) {
+      elements.cloneName.setAttribute("aria-invalid", "true");
+      elements.cloneError.textContent = "Введите название голоса.";
+      elements.cloneError.hidden = false;
+      elements.cloneName.focus();
+      return;
+    }
+    if (state.clone.files.length === 0) {
+      elements.cloneSamplesError.textContent = "Выберите хотя бы один аудиофайл.";
+      elements.cloneSamplesError.hidden = false;
+      elements.chooseCloneSamples.focus();
+      return;
+    }
+
+    state.clone.pending = true;
+    elements.cloneError.hidden = true;
+    elements.cloneForm.querySelectorAll("input, textarea, button").forEach((control) => {
+      control.disabled = true;
+    });
+    setPending(elements.cloneSubmit, true);
+    try {
+      const voice = await api("CloneVoice", {
+        title,
+        description: elements.cloneDescription.value,
+        sampleTokens: state.clone.files.map((file) => file.token),
+        enhanceAudioQuality: elements.cloneEnhance.checked,
+        generateSample: elements.cloneGenerateSample.checked,
+      });
+      state.clone.files = [];
+      elements.cloneDialog.close();
+      const stateLabel = voice.state === "trained" ? "готов" : (voice.state === "training" ? "обучается" : voice.state);
+      showToast(`Голос «${voice.title}» создан: ${stateLabel}.`, "success");
+      state.library.scope = "mine";
+      state.library.selectedLanguages = [];
+      state.library.sources = [];
+      state.library.gender = "";
+      state.library.age = "";
+      state.library.category = "";
+      elements.librarySearch.value = "";
+      syncLibraryFilters();
+      renderLanguageFilters();
+      loadLibrary(1, false);
+    } catch (error) {
+      elements.cloneError.textContent = errorText(error);
+      elements.cloneError.hidden = false;
+    } finally {
+      state.clone.pending = false;
+      elements.cloneForm.querySelectorAll("input, textarea, button").forEach((control) => {
+        control.disabled = false;
+      });
+      setPending(elements.cloneSubmit, false);
+    }
   }
 
   function updatePreviewButtons() {
@@ -1064,6 +1390,15 @@
       if (Number.isFinite(result.duration)) {
         elements.playerDuration.textContent = formatDuration(result.duration);
       }
+      const autoplay = () => {
+        elements.audio.play().catch((error) => {
+          if (error?.name === "NotAllowedError") {
+            showToast("Аудио готово. Браузер ждёт нажатия — запустите его кнопкой Play.");
+          }
+        });
+      };
+      if (elements.audio.readyState >= 1) autoplay();
+      else elements.audio.addEventListener("loadedmetadata", autoplay, { once: true });
     }
 
     setResultBadge("ready", "Готово");
@@ -1210,6 +1545,13 @@
       showToast(state.keySaved ? "API подключён, ключ сохранён в системном хранилище." : "API подключён на текущий сеанс.", "success");
       announce("Fish Audio подключён.");
       refreshModels();
+      if (state.library.pendingScope && elements.voiceDialog.open) {
+        state.library.scope = state.library.pendingScope;
+        state.library.pendingScope = "";
+        state.library.sources = [];
+        syncLibraryFilters();
+        loadLibrary(1, false);
+      }
     } catch (error) {
       elements.apiError.textContent = `Не удалось подключиться: ${errorText(error)}`;
       elements.apiError.hidden = false;
@@ -1404,7 +1746,57 @@
       }
     });
     elements.libraryRefresh.addEventListener("click", () => loadLibrary(1, false));
-    elements.libraryMore.addEventListener("click", () => loadLibrary(state.library.page + 1, true));
+    elements.voiceDialogBody.addEventListener("scroll", maybeLoadMoreVoices, { passive: true });
+    elements.libraryScopeButtons.forEach((button) => {
+      button.addEventListener("click", () => setLibraryScope(button.dataset.libraryScope));
+    });
+    elements.libraryFilterToggle.addEventListener("click", () => {
+      const willOpen = elements.libraryFilters.hidden;
+      elements.libraryFilters.hidden = !willOpen;
+      elements.libraryFilterToggle.setAttribute("aria-expanded", String(willOpen));
+      syncLibraryFilters();
+    });
+    elements.sourceFilterButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const source = button.dataset.sourceFilter;
+        if (state.library.sources.includes(source)) {
+          state.library.sources = state.library.sources.filter((item) => item !== source);
+        } else {
+          state.library.sources.push(source);
+        }
+        syncLibraryFilters();
+        reloadFilteredLibrary();
+      });
+    });
+    elements.filterGender.addEventListener("change", () => {
+      state.library.gender = elements.filterGender.value;
+      syncLibraryFilters();
+      reloadFilteredLibrary();
+    });
+    elements.filterAge.addEventListener("change", () => {
+      state.library.age = elements.filterAge.value;
+      syncLibraryFilters();
+      reloadFilteredLibrary();
+    });
+    elements.filterCategory.addEventListener("change", () => {
+      state.library.category = elements.filterCategory.value;
+      syncLibraryFilters();
+      reloadFilteredLibrary();
+    });
+    elements.clearVoiceFilters.addEventListener("click", () => {
+      state.library.selectedLanguages = [];
+      state.library.sources = [];
+      state.library.gender = "";
+      state.library.age = "";
+      state.library.category = "";
+      syncLibraryFilters();
+      reloadFilteredLibrary();
+    });
+    elements.openCloneDialog.addEventListener("click", openCloneDialog);
+    elements.closeCloneDialog.addEventListener("click", closeCloneDialog);
+    elements.cancelClone.addEventListener("click", closeCloneDialog);
+    elements.chooseCloneSamples.addEventListener("click", chooseCloneSamples);
+    elements.cloneForm.addEventListener("submit", submitClone);
     elements.libraryDefault.addEventListener("click", () => {
       setVoice("", "", "");
       pauseVoicePreview();
@@ -1500,10 +1892,32 @@
       if (!elements.voiceDialog.open) {
         pauseVoicePreview();
         state.library.target = null;
+        if (elements.cloneDialog.open) elements.cloneDialog.close();
       }
     });
     elements.voiceDialog.addEventListener("click", (event) => {
       if (event.target === elements.voiceDialog) closeVoiceLibrary();
+    });
+    elements.cloneDialog.addEventListener("toggle", () => {
+      syncDialogLock();
+      if (!elements.cloneDialog.open) {
+        state.clone.files = [];
+        renderCloneFiles();
+      }
+    });
+    elements.cloneDialog.addEventListener("cancel", (event) => {
+      if (state.clone.pending) {
+        event.preventDefault();
+        return;
+      }
+      state.clone.files = [];
+    });
+    elements.cloneDialog.addEventListener("click", (event) => {
+      if (event.target === elements.cloneDialog) closeCloneDialog();
+    });
+    elements.cloneName.addEventListener("input", () => {
+      elements.cloneName.removeAttribute("aria-invalid");
+      elements.cloneError.hidden = true;
     });
 
     window.addEventListener("beforeunload", () => {
@@ -1516,7 +1930,7 @@
   }
 
   function syncDialogLock() {
-    const open = elements.apiDialog.open || elements.voiceDialog.open;
+    const open = elements.apiDialog.open || elements.voiceDialog.open || elements.cloneDialog.open;
     document.documentElement.classList.toggle("dialog-open", open);
   }
 

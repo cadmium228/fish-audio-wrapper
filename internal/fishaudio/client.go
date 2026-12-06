@@ -42,7 +42,36 @@ type Voice struct {
 	Languages   []string      `json:"languages"`
 	Tags        []string      `json:"tags"`
 	TaskCount   int           `json:"taskCount"`
+	State       string        `json:"state"`
 	Samples     []VoiceSample `json:"samples"`
+	AuthorID    string        `json:"authorId"`
+	AuthorName  string        `json:"authorName"`
+	Source      string        `json:"source"`
+	Licensed    bool          `json:"licensed"`
+}
+
+type VoiceFilter struct {
+	Scope     string   `json:"scope"`
+	Query     string   `json:"query"`
+	Page      int      `json:"page"`
+	PageSize  int      `json:"pageSize"`
+	Languages []string `json:"languages"`
+	Tags      []string `json:"tags"`
+	Sources   []string `json:"sources"`
+}
+
+type CloneSample struct {
+	Name        string
+	ContentType string
+	Data        []byte
+}
+
+type CloneRequest struct {
+	Title               string
+	Description         string
+	Samples             []CloneSample
+	EnhanceAudioQuality bool
+	GenerateSample      bool
 }
 
 // VoicePage contains one page of voices and the API's unfiltered total.
@@ -86,8 +115,10 @@ type Client struct {
 	baseURL    string
 	httpClient *http.Client
 
-	mu     sync.RWMutex
-	apiKey string
+	mu             sync.RWMutex
+	apiKey         string
+	userID         string
+	officialAuthor string
 }
 
 // NewClient creates a client. Empty base URLs and nil HTTP clients use defaults.
@@ -106,6 +137,7 @@ func NewClient(baseURL string, httpClient *http.Client) *Client {
 func (c *Client) SetAPIKey(key string) {
 	c.mu.Lock()
 	c.apiKey = strings.TrimSpace(key)
+	c.userID = ""
 	c.mu.Unlock()
 }
 

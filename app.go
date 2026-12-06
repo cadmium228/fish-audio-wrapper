@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,9 +22,35 @@ import (
 )
 
 const (
-	credentialService = "fish-audio-wrapper"
-	credentialAccount = "api-key"
+	credentialService   = "fish-audio-wrapper"
+	credentialAccount   = "api-key"
+	maxCloneFiles       = 20
+	maxCloneSampleBytes = 25 << 20
+	maxCloneUploadBytes = 80 << 20
+	maxCloneTitleLength = 80
+	maxCloneDescription = 500
 )
+
+type CloneSampleInfo struct {
+	Token string `json:"token"`
+	Name  string `json:"name"`
+	Size  int64  `json:"size"`
+}
+
+type CloneVoiceInput struct {
+	Title               string   `json:"title"`
+	Description         string   `json:"description"`
+	SampleTokens        []string `json:"sampleTokens"`
+	EnhanceAudioQuality bool     `json:"enhanceAudioQuality"`
+	GenerateSample      bool     `json:"generateSample"`
+}
+
+type approvedSample struct {
+	Path        string
+	Name        string
+	ContentType string
+	Size        int64
+}
 
 var speakerTagPattern = regexp.MustCompile(`<\|speaker:(\d+)\|>`)
 
@@ -71,15 +100,16 @@ type State struct {
 type App struct {
 	ctx context.Context
 
-	mu           sync.RWMutex
-	store        *settings.Store
-	credentials  credentialStore
-	client       *fishaudio.Client
-	data         settings.Data
-	apiKey       string
-	keySaved     bool
-	startupError string
-	lastResult   fishaudio.Result
+	mu              sync.RWMutex
+	store           *settings.Store
+	credentials     credentialStore
+	client          *fishaudio.Client
+	data            settings.Data
+	apiKey          string
+	keySaved        bool
+	startupError    string
+	lastResult      fishaudio.Result
+	approvedSamples map[string]approvedSample
 
 	generationMu     sync.Mutex
 	generationCancel context.CancelFunc
@@ -88,10 +118,11 @@ type App struct {
 func NewApp() *App {
 	store, err := settings.NewStore()
 	app := &App{
-		store:       store,
-		credentials: systemCredentials{},
-		client:      fishaudio.NewClient("", nil),
-		data:        settings.Data{Preferences: settings.DefaultPreferences()},
+		store:           store,
+		credentials:     systemCredentials{},
+		client:          fishaudio.NewClient("", nil),
+		data:            settings.Data{Preferences: settings.DefaultPreferences()},
+		approvedSamples: make(map[string]approvedSample),
 	}
 	if err != nil {
 		app.startupError = err.Error()
@@ -242,8 +273,166 @@ func (a *App) RefreshModels() ([]fishaudio.Model, error) {
 	return models, nil
 }
 
-func (a *App) SearchVoices(query string, page int) (fishaudio.VoicePage, error) {
-	return a.client.ListVoices(a.ctx, query, page, 24)
+func (a *App) SearchVoices(filter fishaudio.VoiceFilter) (fishaudio.VoicePage, error) {
+	return a.client.SearchVoices(a.ctx, filter)
+}
+
+func (a *App) VoiceLanguages() ([]string, error) {
+	return a.client.VoiceLanguages(a.ctx)
+}
+
+func (a *App) ChooseVoiceSamples() ([]CloneSampleInfo, error) {
+	paths, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Выберите аудио для клонирования",
+		Filters: []runtime.FileFilter{{
+			DisplayName: "Аудио (*.wav;*.mp3;*.m4a;*.opus)",
+			Pattern:     "*.wav;*.mp3;*.m4a;*.opus",
+		}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return []CloneSampleInfo{}, nil
+	}
+	if len(paths) > maxCloneFiles {
+		return nil, fmt.Errorf("можно выбрать не больше %d аудиофайлов", maxCloneFiles)
+	}
+
+	approved := make(map[string]approvedSample, len(paths))
+	infos := make([]CloneSampleInfo, 0, len(paths))
+	var total int64
+	for _, selectedPath := range paths {
+		absolute, err := filepath.Abs(selectedPath)
+		if err != nil {
+			return nil, fmt.Errorf("определить путь к аудио: %w", err)
+		}
+		extension := strings.ToLower(filepath.Ext(absolute))
+		contentType, ok := cloneAudioContentType(extension)
+		if !ok {
+			return nil, fmt.Errorf("формат %s не поддерживается: нужны WAV, MP3, M4A или Opus", extension)
+		}
+		info, err := os.Stat(absolute)
+		if err != nil {
+			return nil, fmt.Errorf("прочитать аудиофайл: %w", err)
+		}
+		if !info.Mode().IsRegular() || info.Size() <= 0 {
+			return nil, fmt.Errorf("аудиофайл %s пуст или недоступен", filepath.Base(absolute))
+		}
+		if info.Size() > maxCloneSampleBytes {
+			return nil, fmt.Errorf("аудиофайл %s больше 25 МБ", filepath.Base(absolute))
+		}
+		total += info.Size()
+		if total > maxCloneUploadBytes {
+			return nil, fmt.Errorf("суммарный размер аудио больше 80 МБ")
+		}
+		token, err := newSampleToken()
+		if err != nil {
+			return nil, err
+		}
+		name := filepath.Base(absolute)
+		approved[token] = approvedSample{
+			Path:        absolute,
+			Name:        name,
+			ContentType: contentType,
+			Size:        info.Size(),
+		}
+		infos = append(infos, CloneSampleInfo{Token: token, Name: name, Size: info.Size()})
+	}
+
+	a.mu.Lock()
+	a.approvedSamples = approved
+	a.mu.Unlock()
+	return infos, nil
+}
+
+func (a *App) CloneVoice(input CloneVoiceInput) (fishaudio.Voice, error) {
+	a.mu.RLock()
+	hasKey := a.apiKey != ""
+	approved := make(map[string]approvedSample, len(a.approvedSamples))
+	for token, sample := range a.approvedSamples {
+		approved[token] = sample
+	}
+	a.mu.RUnlock()
+	if !hasKey {
+		return fishaudio.Voice{}, fmt.Errorf("сначала добавьте API-ключ")
+	}
+	title := strings.TrimSpace(input.Title)
+	if title == "" || len([]rune(title)) > maxCloneTitleLength {
+		return fishaudio.Voice{}, fmt.Errorf("название голоса должно быть от 1 до %d символов", maxCloneTitleLength)
+	}
+	description := strings.TrimSpace(input.Description)
+	if len([]rune(description)) > maxCloneDescription {
+		return fishaudio.Voice{}, fmt.Errorf("описание не должно превышать %d символов", maxCloneDescription)
+	}
+	if len(input.SampleTokens) == 0 || len(input.SampleTokens) > maxCloneFiles {
+		return fishaudio.Voice{}, fmt.Errorf("выберите от 1 до %d аудиофайлов", maxCloneFiles)
+	}
+
+	seenTokens := make(map[string]struct{}, len(input.SampleTokens))
+	samples := make([]fishaudio.CloneSample, 0, len(input.SampleTokens))
+	var total int64
+	for _, token := range input.SampleTokens {
+		if _, exists := seenTokens[token]; exists {
+			return fishaudio.Voice{}, fmt.Errorf("аудиофайл выбран дважды")
+		}
+		seenTokens[token] = struct{}{}
+		sample, ok := approved[token]
+		if !ok {
+			return fishaudio.Voice{}, fmt.Errorf("выбранный аудиофайл больше недоступен, выберите его заново")
+		}
+		data, err := os.ReadFile(sample.Path)
+		if err != nil {
+			return fishaudio.Voice{}, fmt.Errorf("прочитать %s: %w", sample.Name, err)
+		}
+		total += int64(len(data))
+		if total > maxCloneUploadBytes {
+			return fishaudio.Voice{}, fmt.Errorf("суммарный размер аудио больше 80 МБ")
+		}
+		samples = append(samples, fishaudio.CloneSample{
+			Name:        sample.Name,
+			ContentType: sample.ContentType,
+			Data:        data,
+		})
+	}
+
+	voice, err := a.client.CloneVoice(a.ctx, fishaudio.CloneRequest{
+		Title:               title,
+		Description:         description,
+		Samples:             samples,
+		EnhanceAudioQuality: input.EnhanceAudioQuality,
+		GenerateSample:      input.GenerateSample,
+	})
+	if err != nil {
+		return fishaudio.Voice{}, err
+	}
+	a.mu.Lock()
+	a.approvedSamples = make(map[string]approvedSample)
+	a.mu.Unlock()
+	return voice, nil
+}
+
+func cloneAudioContentType(extension string) (string, bool) {
+	switch extension {
+	case ".wav":
+		return "audio/wav", true
+	case ".mp3":
+		return "audio/mpeg", true
+	case ".m4a":
+		return "audio/mp4", true
+	case ".opus":
+		return "audio/ogg", true
+	default:
+		return "", false
+	}
+}
+
+func newSampleToken() (string, error) {
+	var value [8]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return "", fmt.Errorf("создать идентификатор аудиофайла: %w", err)
+	}
+	return hex.EncodeToString(value[:]), nil
 }
 
 func (a *App) Generate(request GenerationInput) (fishaudio.Result, error) {

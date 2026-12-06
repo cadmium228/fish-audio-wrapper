@@ -225,12 +225,55 @@ func TestSearchVoicesWorksWithoutAPIKey(t *testing.T) {
 
 	app, _, _ := newTestApp(t, "https://example.invalid")
 	app.client = fishaudio.NewClient(server.URL, nil)
-	page, err := app.SearchVoices("", 1)
+	page, err := app.SearchVoices(fishaudio.VoiceFilter{Scope: "public", Page: 1, PageSize: 10})
 	if err != nil {
 		t.Fatalf("SearchVoices: %v", err)
 	}
 	if len(page.Items) != 1 || page.Items[0].Title != "Public voice" {
 		t.Fatalf("page = %+v", page)
+	}
+}
+
+func TestCloneVoiceUsesApprovedSamplesOnly(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/model" {
+			t.Errorf("request = %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"_id":"cloned-1","type":"tts","state":"trained","title":"Clone","author":{"_id":"u","nickname":"Me"}}`))
+	}))
+	defer server.Close()
+
+	path := filepath.Join(t.TempDir(), "sample.wav")
+	if err := os.WriteFile(path, []byte("RIFF-test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app, _, _ := newTestApp(t, "https://example.invalid")
+	app.client = fishaudio.NewClient(server.URL, nil)
+	app.client.SetAPIKey("key")
+	app.apiKey = "key"
+	app.approvedSamples = map[string]approvedSample{
+		"token-1": {Path: path, Name: "sample.wav", ContentType: "audio/wav", Size: 9},
+	}
+	voice, err := app.CloneVoice(CloneVoiceInput{
+		Title:               "My clone",
+		SampleTokens:        []string{"token-1"},
+		EnhanceAudioQuality: true,
+	})
+	if err != nil {
+		t.Fatalf("CloneVoice: %v", err)
+	}
+	if voice.ID != "cloned-1" {
+		t.Fatalf("voice = %+v", voice)
+	}
+	if len(app.approvedSamples) != 0 {
+		t.Fatal("approved samples were not cleared after clone")
+	}
+
+	_, err = app.CloneVoice(CloneVoiceInput{Title: "Again", SampleTokens: []string{"unknown"}})
+	if err == nil || !strings.Contains(err.Error(), "больше недоступен") {
+		t.Fatalf("unknown token error = %v", err)
 	}
 }
 

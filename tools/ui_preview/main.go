@@ -23,13 +23,14 @@ const mockBackend = `
       title: "Super Smash Bros. 4/Ultimate Announcer",
       description: "Sample public voice used to test the real Fish Audio preview player.",
       coverImage: "https://public-platform.r2.fish.audio/coverimage/90e65eaaf50e4470b8e6d43ee6afd7d5",
-      languages: ["en"],
-      taskCount: 1200,
+      languages: ["en"], tags: ["male", "old", "character-voice", "gaming"], taskCount: 1200, state: "trained",
+      authorId: "official", authorName: "Fish Official", source: "voice_design", licensed: true,
       samples: [{ title: "Default Sample", text: "Choose your fighter!", audioUrl: "https://platform.r2.fish.audio/task/265105e4556b4c0f906b0f426de988da.mp3" }]
     },
-    { id: "voice-2", title: "Михаил", description: "Спокойный русский голос для тестового диалога.", coverImage: "", languages: ["ru"], taskCount: 800, samples: [] },
-    { id: "voice-3", title: "A very long voice name designed to stress the layout", description: "", coverImage: "", languages: ["en"], taskCount: 400, samples: [] },
-    { id: "voice-4", title: "Дополнительный голос", description: "", coverImage: "", languages: ["ru"], taskCount: 100, samples: [] }
+    { id: "voice-2", title: "Михаил", description: "Спокойный русский голос для тестового диалога.", coverImage: "", languages: ["ru"], tags: ["male", "middle-aged", "narration"], taskCount: 800, state: "trained", authorId: "user", authorName: "Демо", source: "pvc", licensed: true, samples: [] },
+    { id: "voice-3", title: "A very long voice name designed to stress the layout", description: "English narrator with a long title.", coverImage: "", languages: ["en"], tags: ["female", "young", "narration"], taskCount: 400, state: "trained", authorId: "user", authorName: "Демо", source: null, licensed: false, samples: [] },
+    { id: "voice-4", title: "Дополнительный голос", description: "", coverImage: "", languages: ["ru"], tags: ["female", "young", "documentary"], taskCount: 100, state: "trained", authorId: "user", authorName: "Демо", source: null, licensed: false, samples: [] },
+    { id: "voice-5", title: "Голос в обучении", description: "Демонстрация состояния обучения.", coverImage: "", languages: ["ru"], tags: ["female", "young", "narration"], taskCount: 0, state: "training", authorId: "user", authorName: "Демо", source: "pvc", licensed: true, samples: [] }
   ];
   const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
   const state = () => ({ preferences, models, defaultModel: "mock-model-a", hasApiKey: connected, keySaved: saved, startupError: "" });
@@ -59,11 +60,53 @@ const mockBackend = `
       connected = true; saved = remember; return state();
     },
     ForgetAPIKey: async () => { connected = false; saved = false; },
-    SearchVoices: async (query, page) => {
+    VoiceLanguages: async () => ["en", "ru", "de", "ja", "zh", "fr", "es", "ko", "ar"],
+    SearchVoices: async (filter) => {
       await wait(250);
-      const filtered = voices.filter(v => v.title.toLowerCase().includes(query.toLowerCase()));
+      const scope = filter?.scope || "public";
+      const query = (filter?.query || "").toLowerCase();
+      const page = Number(filter?.page) || 1;
+      const languages = filter?.languages || [];
+      const tags = filter?.tags || [];
+      const sources = filter?.sources || [];
+      let pool = scope === "public" ? voices.filter(v => v.state === "trained") : voices;
+      if (scope === "liked") pool = pool.filter(v => ["voice-1", "voice-2", "voice-5"].includes(v.id));
+      if (scope === "bookmarked") pool = pool.filter(v => ["voice-1", "voice-3"].includes(v.id));
+      pool = pool.filter(v => !query || [v.title, v.description, ...(v.tags || [])].join(" ").toLowerCase().includes(query));
+      pool = pool.filter(v => languages.every(language => v.languages.includes(language)));
+      pool = pool.filter(v => tags.every(tag => (v.tags || []).includes(tag)));
+      pool = pool.filter(v => sources.length === 0 || sources.some(source =>
+        source === "official" ? v.authorName === "Fish Official" :
+        source === "professional" ? v.source === "pvc" :
+        source === "safe" ? v.licensed : false
+      ));
       const start = (page - 1) * 2;
-      return { items: filtered.slice(start, start + 2), total: filtered.length, hasMore: start + 2 < filtered.length };
+      return { items: pool.slice(start, start + 2), total: pool.length, hasMore: start + 2 < pool.length };
+    },
+    ChooseVoiceSamples: async () => {
+      await wait(150);
+      return [{ token: "sample-" + Date.now(), name: "reference.wav", size: 482304 }];
+    },
+    CloneVoice: async (input) => {
+      await wait(700);
+      if (!input.title.trim()) throw new Error("Название не заполнено");
+      const voice = {
+        id: "voice-clone-" + Date.now(),
+        title: input.title.trim(),
+        description: input.description || "Клонированный голос",
+        coverImage: "",
+        languages: ["ru"],
+        tags: ["narration"],
+        taskCount: 0,
+        state: "trained",
+        authorId: "user",
+        authorName: "Демо",
+        source: "pvc",
+        licensed: true,
+        samples: []
+      };
+      voices.push(voice);
+      return voice;
     },
     Generate: (request) => new Promise((resolve, reject) => {
       const delay = request.text.includes("медленно") ? 5000 : 500;
