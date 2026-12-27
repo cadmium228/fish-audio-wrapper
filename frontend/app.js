@@ -9,6 +9,8 @@
     sourceError: byId("source-error"),
     characterCount: byId("character-count"),
     instructions: byId("instructions"),
+    instructionState: byId("instruction-state"),
+    autoplay: byId("autoplay"),
     instructionsDetails: byId("instructions-details"),
     speakerInsert: byId("speaker-insert"),
     speakerInsertButtons: byId("speaker-insert-buttons"),
@@ -20,6 +22,7 @@
     modelError: byId("model-error"),
     refreshModels: byId("refresh-models"),
     voicePicker: byId("voice-picker"),
+    copyVoiceId: byId("copy-voice-id"),
     voicePickerAvatar: byId("voice-picker-avatar"),
     voicePickerName: byId("voice-picker-name"),
     voicePickerHint: byId("voice-picker-hint"),
@@ -36,6 +39,7 @@
     wordTiming: byId("word-timing"),
     timingState: byId("timing-state"),
     generate: byId("generate-button"),
+    generateLabel: byId("generate-label"),
     cancel: byId("cancel-button"),
     retry: byId("retry-generation"),
     connection: byId("connection-status"),
@@ -62,6 +66,11 @@
     librarySearch: byId("library-voice-search"),
     libraryRefresh: byId("library-refresh"),
     libraryStatus: byId("library-status"),
+    libraryRetry: byId("library-retry"),
+    libraryReset: byId("library-reset"),
+    profileForm: byId("profile-form"),
+    profileId: byId("profile-id"),
+    profileHint: byId("profile-hint"),
     libraryScopeButtons: Array.from(document.querySelectorAll("[data-library-scope]")),
     libraryFilterToggle: byId("library-filter-toggle"),
     libraryFilters: byId("library-filters"),
@@ -93,6 +102,9 @@
     cancelClone: byId("cancel-clone"),
     closeCloneDialog: byId("close-clone-dialog"),
     resultBadge: byId("result-badge"),
+    resultPanel: byId("result-panel"),
+    resultActions: byId("result-actions"),
+    resultEmptyHint: byId("result-empty-hint"),
     resultEmpty: byId("result-empty"),
     resultLoading: byId("result-loading"),
     resultReady: byId("result-ready"),
@@ -111,6 +123,10 @@
     pcmNotice: byId("pcm-notice"),
     saveAudio: byId("save-audio"),
     saveTimings: byId("save-timings"),
+    saveTimingsLabel: byId("save-timings-label"),
+    timingExport: byId("timing-export"),
+    timingFormat: byId("timing-format"),
+    copyTiming: byId("copy-timing"),
     timingsPanel: byId("timings-panel"),
     timingsTitle: byId("timings-title"),
     timingWords: byId("timing-words"),
@@ -121,6 +137,8 @@
   };
 
   const THEME_KEY = "fish-wrapper-theme";
+  const PROFILE_KEY = "fish-wrapper-likes-profile";
+  const AUTOPLAY_KEY = "fish-wrapper-autoplay";
   const THEMES = ["system", "light", "dark"];
   const state = {
     models: [],
@@ -138,11 +156,14 @@
     result: null,
     audioUrl: "",
     activeTiming: -1,
+    selectedTiming: null,
+    timingFrame: 0,
     theme: readThemePreference(),
     searchTimer: 0,
     preferencesTimer: 0,
     spinnerTimer: 0,
     library: {
+      profileId: readLocal(PROFILE_KEY),
       target: null,
       scope: "public",
       items: [],
@@ -262,6 +283,10 @@
     close.append(createIcon("#icon-x"));
 
     toast.append(icon, text, close);
+    // Native modal dialogs render above the document, including fixed elements.
+    const modal = [elements.apiDialog, elements.cloneDialog, elements.voiceDialog].find((dialog) => dialog.open);
+    const host = modal || document.body;
+    if (host !== elements.toastRegion.parentElement) host.append(elements.toastRegion);
     elements.toastRegion.replaceChildren(toast);
 
     let timer = 0;
@@ -288,13 +313,61 @@
     return backend[method](...args);
   }
 
-  function readThemePreference() {
+  function readLocal(key) {
     try {
-      const stored = localStorage.getItem(THEME_KEY);
-      return THEMES.includes(stored) ? stored : "system";
+      return localStorage.getItem(key) || "";
     } catch (error) {
-      return "system";
+      return "";
     }
+  }
+
+  function writeLocal(key, value) {
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch (error) {
+      showToast("Не удалось сохранить настройку на этом компьютере.", "error");
+    }
+  }
+
+  function readThemePreference() {
+    const stored = readLocal(THEME_KEY);
+    return THEMES.includes(stored) ? stored : "system";
+  }
+
+  async function copyText(value, confirmation) {
+    if (!value) return;
+    try {
+      if (window.runtime?.ClipboardSetText) {
+        const copied = await window.runtime.ClipboardSetText(value);
+        if (copied === false) throw new Error();
+      } else {
+        await navigator.clipboard.writeText(value);
+      }
+      showToast(confirmation, "success");
+    } catch (error) {
+      showToast("Буфер обмена недоступен. Скопируйте выделенный текст вручную.", "error");
+      const field = document.createElement("input");
+      field.type = "text";
+      field.readOnly = true;
+      field.value = value;
+      field.setAttribute("aria-label", "Текст для копирования");
+      elements.toastRegion.querySelector(".toast > span").append(field);
+      field.focus();
+      field.select();
+    }
+  }
+
+  function createCopyVoiceButton(voice) {
+    const button = document.createElement("button");
+    button.className = "icon-button copy-voice";
+    button.type = "button";
+    button.title = `Скопировать ID голоса «${voice.title}»`;
+    button.setAttribute("aria-label", button.title);
+    button.append(createIcon("#icon-copy"));
+    button.disabled = state.generating;
+    button.addEventListener("click", () => copyText(voice.id, "ID голоса скопирован"));
+    return button;
   }
 
   function applyTheme(preference, persist = false) {
@@ -316,12 +389,7 @@
     elements.themeToggle.setAttribute("aria-label", label);
     elements.themeToggle.title = label;
 
-    if (persist) {
-      try {
-        if (state.theme === "system") localStorage.removeItem(THEME_KEY);
-        else localStorage.setItem(THEME_KEY, state.theme);
-      } catch (error) {}
-    }
+    if (persist) writeLocal(THEME_KEY, state.theme === "system" ? "" : state.theme);
   }
 
   function cycleTheme() {
@@ -330,11 +398,28 @@
   }
 
   function updateCharacterCount() {
-    const count = Array.from(elements.source.value).length;
-    elements.characterCount.textContent = `${count} ${plural(count, ["символ", "символа", "символов"])}`;
+    const text = elements.source.value;
+    const count = Array.from(text).length;
+    const words = text.replace(/<\|speaker:\s*\d+\|>/g, " ").match(/\S+/gu)?.length || 0;
+    const wordCount = words ? `${words} ${plural(words, ["слово", "слова", "слов"])} · ` : "";
+    elements.characterCount.textContent = `${wordCount}${count} ${plural(count, ["символ", "символа", "символов"])}`;
     elements.source.removeAttribute("aria-invalid");
     elements.sourceError.textContent = "Введите текст для озвучки.";
     elements.sourceError.hidden = true;
+  }
+
+  function syncInstructions() {
+    const enabled = Boolean(elements.instructions.value.trim());
+    elements.instructionState.textContent = enabled ? "Добавлены" : "Необязательно";
+    elements.instructionState.classList.toggle("is-enabled", enabled);
+  }
+
+  function syncTimingOption() {
+    const enabled = elements.wordTiming.checked;
+    elements.timingState.textContent = enabled ? "Вкл" : "Выкл";
+    elements.resultEmptyHint.textContent = enabled
+      ? "После генерации можно будет сохранить метки в JSON или субтитры в SRT и VTT."
+      : "Включите тайминги слов, если нужны субтитры.";
   }
 
   function updateRange() {
@@ -355,6 +440,7 @@
       pcm: "Сырые данные: сохранение есть, плеера нет.",
     };
     elements.formatHint.textContent = hints[elements.format.value] || "";
+    elements.autoplay.closest("label").hidden = elements.format.value === "pcm";
   }
 
   function currentModel() {
@@ -423,7 +509,8 @@
       image.decoding = "async";
       image.referrerPolicy = "no-referrer";
       image.addEventListener("error", () => {
-        container.replaceChildren(createIcon("#icon-mic"));
+        // Keep the preview button when an external cover is unavailable.
+        image.replaceWith(createIcon("#icon-mic"));
       }, { once: true });
       container.append(image);
       return;
@@ -439,6 +526,7 @@
   }
 
   function renderVoicePicker() {
+    elements.copyVoiceId.hidden = !state.voiceId;
     fillAvatar(elements.voicePickerAvatar, state.voiceTitle, state.voiceCoverImage);
     elements.voicePickerName.textContent = state.voiceTitle || "Голос по умолчанию Fish Audio";
     elements.voicePickerHint.textContent = state.hasApiKey
@@ -495,7 +583,9 @@
         showToast("Спикер удалён. Проверьте номера тегов в тексте.");
       });
 
-      row.append(main, remove);
+      row.append(main);
+      if (speaker.id) row.append(createCopyVoiceButton(speaker));
+      row.append(remove);
       elements.speakerList.append(row);
     });
     elements.addSpeaker.disabled = state.generating || state.speakers.length >= 6;
@@ -507,7 +597,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "speaker-insert-button";
-      button.textContent = `Спикер ${index + 1}`;
+      button.textContent = speaker.title ? `${index + 1} · ${speaker.title}` : `Спикер ${index + 1}`;
       button.disabled = state.generating;
       button.setAttribute("aria-label", `Вставить реплику спикера ${index + 1}`);
       button.addEventListener("click", () => insertSpeakerTag(index));
@@ -623,8 +713,9 @@
     elements.speedRange.value = String(preferences.speed || 1);
     elements.speedNumber.value = String(preferences.speed || 1);
     elements.wordTiming.checked = Boolean(preferences.wordTiming);
-    elements.timingState.textContent = elements.wordTiming.checked ? "Вкл" : "Выкл";
+    syncTimingOption();
     elements.instructions.value = preferences.instructions || "";
+    syncInstructions();
     elements.instructionsDetails.open = Boolean(preferences.instructions);
     elements.manualModelInput.value = state.manualModel ? state.model : "";
     renderModelOptions();
@@ -666,6 +757,18 @@
     elements.voiceGrid.hidden = state.library.items.length === 0;
   }
 
+  function setProfile(id) {
+    state.library.profileId = id;
+    elements.profileId.value = id;
+    writeLocal(PROFILE_KEY, id);
+  }
+
+  function updateProfileHint() {
+    elements.profileHint.textContent = state.hasApiKey
+      ? "Для автоопределения очистите поле и нажмите «Показать». ID введённого профиля сохранится на компьютере."
+      : "Скопируйте адрес профиля на fish.audio из браузера. ID сохранится на компьютере.";
+  }
+
   function librarySelectedVoiceId() {
     const target = state.library.target;
     if (!target) return "";
@@ -694,6 +797,7 @@
   }
 
   function syncLibraryFilters() {
+    elements.profileForm.hidden = state.library.scope !== "liked";
     elements.libraryScopeButtons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button.dataset.libraryScope === state.library.scope));
     });
@@ -708,6 +812,7 @@
     elements.filterCategory.value = state.library.category;
     elements.librarySourceFilters.hidden = state.library.scope !== "public";
     const count = activeLibraryFilterCount();
+    elements.libraryReset.hidden = !count && !elements.librarySearch.value.trim();
     const open = !elements.libraryFilters.hidden;
     elements.libraryFilterToggle.dataset.active = String(count > 0);
     elements.libraryFilterToggle.setAttribute(
@@ -771,10 +876,10 @@
   }
 
   function setLibraryScope(scope) {
-    if (scope !== "public" && !state.hasApiKey) {
+    if (scope === "mine" && !state.hasApiKey) {
       state.library.pendingScope = scope;
       openApiDialog();
-      showToast("Для «Моих голосов», лайков и закладок нужен API-ключ.");
+      showToast("Для просмотра своих голосов нужен API-ключ.");
       return;
     }
     if (state.library.scope === scope) return;
@@ -789,11 +894,11 @@
     loadLibrary(1, false);
   }
 
-  function renderLibrary() {
-    elements.voiceGrid.replaceChildren();
+  function renderLibrary(firstNewIndex = 0) {
+    if (!firstNewIndex) elements.voiceGrid.replaceChildren();
     const selectedId = librarySelectedVoiceId();
     const target = state.library.target;
-    state.library.items.forEach((voice) => {
+    state.library.items.slice(firstNewIndex).forEach((voice) => {
       const card = document.createElement("article");
       card.className = "voice-card";
       card.setAttribute("role", "listitem");
@@ -825,7 +930,7 @@
       if (Array.isArray(voice.languages) && voice.languages.length) {
         metaParts.push(voice.languages.map(languageLabel).join(", "));
       }
-      if (voice.authorName === "Fish Official") metaParts.push("Fish Official");
+      if (voice.authorName) metaParts.push(voice.authorName);
       if (voice.source === "pvc") metaParts.push("Professional");
       if (voice.licensed) metaParts.push("Safe to use");
       if (voice.taskCount > 0) {
@@ -862,7 +967,7 @@
         choose.setAttribute("aria-pressed", "false");
       }
       choose.addEventListener("click", () => chooseLibraryVoice(voice));
-      actions.append(choose);
+      actions.append(choose, createCopyVoiceButton(voice));
 
       body.append(title);
       if (metaParts.length) body.append(meta);
@@ -884,29 +989,43 @@
       elements.libraryStatus.textContent = state.library.scope === "public" || state.library.scope === "mine"
         ? `Найдено: ${state.library.total}. Загружено: ${state.library.items.length}.`
         : `Загружено: ${state.library.items.length}.`;
-    } else if (!state.library.loading) {
+    } else if (state.library.hasMore) {
+      setLibraryState("Ищем дальше…", "Проверяем следующую страницу библиотеки.");
+    } else {
+      elements.libraryStatus.textContent = "";
       const hasFilters = Boolean(elements.librarySearch.value.trim()) || activeLibraryFilterCount() > 0;
       const scopeTitles = {
-        liked: "Лайкнутых голосов нет",
-        bookmarked: "Закладок нет",
+        liked: "Нет доступных лайков",
         mine: "Своих голосов нет",
+      };
+      const scopeHints = {
+        liked: "Проверьте профиль или отметьте понравившийся голос на сайте Fish Audio.",
+        mine: "Создайте первый голос или измените источник.",
       };
       setLibraryState(
         hasFilters ? "Ничего не найдено" : (scopeTitles[state.library.scope] || "Голосов пока нет"),
         hasFilters
           ? "Сбросьте часть фильтров или измените запрос."
-          : (state.library.scope === "mine" ? "Создайте первый голос или измените источник." : "Обновите библиотеку или измените запрос."),
+          : (scopeHints[state.library.scope] || "Обновите библиотеку или измените запрос."),
       );
     }
-    updatePreviewButtons();
-    window.requestAnimationFrame(maybeLoadMoreVoices);
   }
 
   async function loadLibrary(page = 1, append = false) {
     if (!state.library.target) return;
-    if (state.library.scope !== "public" && !state.hasApiKey) return;
+    if (state.library.scope === "mine" && !state.hasApiKey) return;
+    if (!append) {
+      window.clearTimeout(state.searchTimer);
+      state.searchTimer = 0;
+    }
     const query = elements.librarySearch.value.trim();
     const request = ++state.library.request;
+    const liked = state.library.scope === "liked";
+    const profileId = liked ? state.library.profileId : "";
+    elements.libraryRetry.hidden = true;
+    elements.libraryReset.hidden = !query && !activeLibraryFilterCount();
+    elements.profileId.removeAttribute("aria-invalid");
+    if (liked && !append) updateProfileHint();
     state.library.loading = true;
     elements.libraryStatus.textContent = append ? "Загружаем следующую страницу…" : "Ищем голоса…";
     elements.libraryRefresh.classList.add("is-pending");
@@ -914,13 +1033,20 @@
     if (!append) {
       pauseVoicePreview();
       state.library.items = [];
+      state.library.hasMore = false;
       elements.voiceGrid.replaceChildren();
       setLibraryState("Загружаем голоса…", "Получаем библиотеку Fish Audio.");
     }
 
     try {
+      if (liked && !profileId && !state.hasApiKey) {
+        elements.libraryStatus.textContent = "";
+        setLibraryState("Выберите профиль", "Укажите ссылку на профиль Fish Audio выше, чтобы увидеть его публичные лайки.");
+        return;
+      }
       const result = await api("SearchVoices", {
         scope: state.library.scope,
+        profileId,
         query,
         page,
         pageSize: 30,
@@ -928,7 +1054,16 @@
         tags: libraryFilterTags(),
         sources: state.library.scope === "public" ? [...state.library.sources] : [],
       });
-      if (request !== state.library.request) return;
+      if (request !== state.library.request || query !== elements.librarySearch.value.trim()) return;
+      if (liked && !append && result.profileId) {
+        if (profileId) {
+          // Only store a validated profile ID, never an arbitrary pasted URL.
+          if (elements.profileId.value.trim() === profileId) setProfile(result.profileId);
+        } else {
+          elements.profileHint.textContent = `Профиль найден автоматически · ${result.profileId}`;
+        }
+      }
+      const firstNewIndex = append ? state.library.items.length : 0;
       const items = Array.isArray(result.items) ? result.items : [];
       if (append) {
         const seen = new Set(state.library.items.map((voice) => voice.id));
@@ -944,13 +1079,24 @@
       state.library.page = page;
       state.library.total = Number(result.total) || state.library.items.length;
       state.library.hasMore = Boolean(result.hasMore);
-      renderLibrary();
+      renderLibrary(firstNewIndex);
     } catch (error) {
       if (request !== state.library.request) return;
       state.library.hasMore = false;
-      elements.libraryStatus.textContent = "Не удалось загрузить библиотеку.";
-      setLibraryState("Не удалось загрузить голоса", `${errorText(error)}. Нажмите кнопку обновления или Enter в поиске.`);
-      showToast(`Библиотека голосов: ${errorText(error)}`, "error");
+      const message = errorText(error);
+      if (state.library.items.length) {
+        elements.libraryStatus.textContent = "Не удалось загрузить следующую страницу.";
+        showToast(message, "error");
+      } else if (liked && /укажите ID/i.test(message)) {
+        elements.libraryStatus.textContent = "";
+        elements.profileId.setAttribute("aria-invalid", String(Boolean(profileId)));
+        setLibraryState(profileId ? "Проверьте профиль" : "Нужна ссылка на профиль",
+          profileId ? message : "Не удалось определить профиль по ключу. Откройте свой профиль на fish.audio, вставьте ссылку выше и нажмите «Показать».");
+      } else {
+        elements.libraryStatus.textContent = "";
+        setLibraryState("Не удалось загрузить голоса", message);
+        elements.libraryRetry.hidden = false;
+      }
     } finally {
       if (request === state.library.request) {
         state.library.loading = false;
@@ -963,7 +1109,7 @@
   }
 
   function maybeLoadMoreVoices() {
-    if (!elements.voiceDialog.open || state.library.loading || !state.library.hasMore) return;
+    if (!elements.voiceDialog.open || state.library.loading || state.searchTimer || !state.library.hasMore) return;
     const container = elements.voiceDialogBody;
     if (elements.voiceGrid.hidden || state.library.items.length === 0 || container.scrollTop + container.clientHeight >= container.scrollHeight - 240) {
       loadLibrary(state.library.page + 1, true);
@@ -978,11 +1124,12 @@
     state.library.hasMore = false;
     state.library.total = 0;
     state.library.request += 1;
-    if (!state.hasApiKey && state.library.scope !== "public") {
+    if (!state.hasApiKey && state.library.scope === "mine") {
       state.library.scope = "public";
       state.library.sources = [];
     }
     elements.librarySearch.value = "";
+    elements.profileId.value = state.library.profileId;
     elements.libraryStatus.textContent = "Загружаем библиотеку…";
     elements.libraryDefault.hidden = target.type !== "single";
     elements.voiceDialogTitleHint.textContent = target.type === "speaker"
@@ -992,7 +1139,8 @@
     renderLanguageFilters();
     loadVoiceLanguages();
     if (!elements.voiceDialog.open) elements.voiceDialog.showModal();
-    window.setTimeout(() => elements.librarySearch.focus(), 30);
+    elements.voiceDialogBody.scrollTop = 0;
+    elements.librarySearch.focus({ preventScroll: true });
     loadLibrary(1, false);
   }
 
@@ -1220,6 +1368,7 @@
 
   function setFormGenerating(generating) {
     state.generating = generating;
+    elements.generateLabel.textContent = generating ? "Создаём…" : "Создать аудио";
     elements.form.querySelectorAll("input, select, textarea, button").forEach((control) => {
       control.disabled = generating;
     });
@@ -1238,6 +1387,7 @@
   }
 
   function resetPlayerUI() {
+    window.cancelAnimationFrame(state.timingFrame);
     elements.audio.pause();
     elements.audio.removeAttribute("src");
     elements.audio.load();
@@ -1274,17 +1424,34 @@
       const button = buttons[index];
       button.classList.add("is-active");
       button.setAttribute("aria-current", "true");
-      button.scrollIntoView({ block: "nearest", inline: "nearest" });
-      const timing = state.result?.timings[index];
-      if (timing) {
-        elements.timingPosition.textContent = `${formatSeconds(timing.start)}–${formatSeconds(timing.end)} с · ${timing.text}`;
+      // Follow the word inside the transcript without moving the entire editor.
+      if (elements.timingsPanel.open) {
+        const list = elements.timingWords;
+        const top = button.offsetTop;
+        const bottom = top + button.offsetHeight;
+        if (top < list.scrollTop) list.scrollTop = top;
+        else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
       }
     }
+    if (!state.selectedTiming) updateTimingPosition(state.result?.timings?.[index]);
+  }
+
+  function updateTimingPosition(timing) {
+    elements.timingPosition.textContent = timing
+      ? `${formatSeconds(timing.start)}–${formatSeconds(timing.end)} с · ${timing.text}`
+      : "Выберите метку.";
+  }
+
+  function followTimings() {
+    window.cancelAnimationFrame(state.timingFrame);
+    if (!elements.timingsPanel.open || elements.timingsPanel.hidden || elements.audio.paused) return;
+    updateActiveTiming();
+    state.timingFrame = window.requestAnimationFrame(followTimings);
   }
 
   function updateActiveTiming() {
     const timings = state.result?.timings || [];
-    if (!timings.length || !Number.isFinite(elements.audio.currentTime)) return;
+    if (!timings.length || state.result.extension === "pcm" || !Number.isFinite(elements.audio.currentTime)) return;
     const time = elements.audio.currentTime;
     let low = 0;
     let high = timings.length - 1;
@@ -1300,7 +1467,7 @@
       }
     }
     setActiveTiming(found);
-    if (found === -1 && elements.audio.ended) {
+    if (found === -1 && elements.audio.ended && !state.selectedTiming) {
       elements.timingPosition.textContent = "Воспроизведение завершено.";
     }
   }
@@ -1313,7 +1480,9 @@
 
   function playTiming(timing) {
     if (!state.result || state.result.extension === "pcm") return;
+    const result = state.result;
     const play = () => {
+      if (result !== state.result) return;
       seekPlayer(timing.start);
       elements.audio.play().catch((error) => {
         showToast(`Не удалось запустить воспроизведение: ${errorText(error)}`, "error");
@@ -1327,34 +1496,46 @@
     const timings = Array.isArray(result.timings) ? result.timings : [];
     elements.timingWords.replaceChildren();
     state.activeTiming = -1;
-    elements.saveTimings.disabled = timings.length === 0;
+    state.selectedTiming = null;
+    elements.copyTiming.hidden = true;
+    elements.timingExport.hidden = timings.length === 0;
     elements.timingsPanel.hidden = timings.length === 0;
+    elements.timingsPanel.open = timings.length > 0;
     if (!timings.length) return;
 
-    elements.timingsTitle.textContent = `Word Timing · ${timings.length} ${plural(timings.length, ["слово", "слова", "слов"])}`;
+    elements.timingsTitle.textContent = `Тайминги · ${timings.length} ${plural(timings.length, ["метка", "метки", "меток"])}`;
     const hint = elements.timingsPanel.querySelector(".timings-content > .field-hint");
     hint.textContent = result.extension === "pcm"
-      ? "Время указано в секундах. Озвучивание с выбранного слова недоступно для PCM."
-      : "Нажмите на слово, чтобы озвучить его с начала. Время указано в секундах.";
+      ? "Выберите слово, чтобы увидеть и скопировать его время."
+      : "Нажмите на слово, чтобы начать с него воспроизведение. Время указано в секундах.";
 
+    const fragment = document.createDocumentFragment();
     timings.forEach((timing, index) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "timing-word";
-      button.disabled = result.extension === "pcm";
-      button.setAttribute("aria-label", `Озвучить с ${formatSeconds(timing.start)} секунды: ${timing.text}`);
+      button.title = `${formatSeconds(timing.start)}–${formatSeconds(timing.end)} с`;
+      button.setAttribute("aria-label", `${timing.text}, ${button.title}`);
       const word = document.createElement("span");
       word.textContent = timing.text;
       const start = document.createElement("small");
       start.textContent = formatSeconds(timing.start);
       button.append(word, start);
       button.addEventListener("click", () => {
+        // Keep the chosen time range available for copying as playback continues.
+        elements.timingWords.querySelector(".is-selected")?.classList.remove("is-selected");
+        button.classList.add("is-selected");
+        state.selectedTiming = timing;
+        updateTimingPosition(timing);
+        elements.copyTiming.hidden = false;
         setActiveTiming(index);
         playTiming(timing);
       });
-      elements.timingWords.append(button);
+      fragment.append(button);
     });
-    elements.timingPosition.textContent = "Выберите слово или запустите воспроизведение.";
+    elements.timingWords.append(fragment);
+    elements.timingWords.scrollTop = 0;
+    elements.timingPosition.textContent = "Выберите метку.";
   }
 
   function updateResultMeta() {
@@ -1362,7 +1543,7 @@
     const result = state.result;
     const parts = [String(result.extension || "").toUpperCase(), formatBytes(base64Size(result.audioBase64))];
     const duration = Number.isFinite(result.duration) ? result.duration : elements.audio.duration;
-    if (Number.isFinite(duration)) parts.push(formatDuration(duration));
+    if (Number.isFinite(duration)) parts.push(`${formatSeconds(duration)} с`);
     if (result.timings?.length) parts.push(`${result.timings.length} ${plural(result.timings.length, ["метка", "метки", "меток"])}`);
     else if (elements.wordTiming.checked) parts.push("Fish Audio не вернул тайминги для этого текста");
     elements.resultMeta.textContent = parts.filter(Boolean).join(" · ");
@@ -1375,6 +1556,7 @@
     elements.resultEmpty.hidden = true;
     elements.resultError.hidden = true;
     elements.resultReady.hidden = false;
+    elements.resultActions.hidden = false;
     elements.saveAudio.disabled = false;
     elements.audioPlayerShell.hidden = result.extension === "pcm";
     elements.pcmNotice.hidden = result.extension !== "pcm";
@@ -1391,9 +1573,10 @@
         elements.playerDuration.textContent = formatDuration(result.duration);
       }
       const autoplay = () => {
+        if (state.result !== result || !elements.autoplay.checked) return;
         elements.audio.play().catch((error) => {
           if (error?.name === "NotAllowedError") {
-            showToast("Аудио готово. Браузер ждёт нажатия — запустите его кнопкой Play.");
+            showToast("Для прослушивания нажмите кнопку воспроизведения.");
           }
         });
       };
@@ -1404,7 +1587,13 @@
     setResultBadge("ready", "Готово");
     renderTimings(result);
     updateResultMeta();
-    announce("Аудио создано. Плеер доступен в разделе результатов.");
+    announce("Аудио создано. Файл доступен в разделе результатов.");
+    revealResult();
+  }
+
+  function revealResult() {
+    const top = elements.resultPanel.getBoundingClientRect().top;
+    if (top > window.innerHeight - 160) elements.resultPanel.scrollIntoView({ block: "start" });
   }
 
   function validateGeneration() {
@@ -1440,11 +1629,16 @@
         }
         seen.add(speaker.id);
       }
-      if (!/<\|speaker:\s*\d+\|>/.test(elements.source.value)) {
+      const tags = [...elements.source.value.matchAll(/<\|speaker:\s*(\d+)\|>/g)];
+      const invalidTag = tags.find((tag) => Number(tag[1]) >= state.speakers.length);
+      if (!tags.length || invalidTag) {
         elements.source.setAttribute("aria-invalid", "true");
-        elements.sourceError.textContent = "Добавьте реплики кнопками «Спикер 1», «Спикер 2» под текстом.";
+        elements.sourceError.textContent = invalidTag
+          ? "Для выделенной реплики нет спикера. Замените тег кнопкой под текстом."
+          : "Добавьте реплики кнопками спикеров под текстом.";
         elements.sourceError.hidden = false;
         elements.source.focus();
+        if (invalidTag) elements.source.setSelectionRange(invalidTag.index, invalidTag.index + invalidTag[0].length);
         return false;
       }
     }
@@ -1498,13 +1692,15 @@
       elements.resultReady.hidden = !state.result;
       elements.resultEmpty.hidden = Boolean(state.result);
       if (isCancellation(error)) {
-        setResultBadge(state.result ? "ready" : "empty", state.result ? "Готово" : "Пусто");
+        setResultBadge(state.result ? "ready" : "empty", state.result ? "Готово" : "");
         showToast("Генерация отменена. Текст и настройки сохранены.");
         announce("Генерация отменена.");
       } else {
         setResultBadge("error", "Ошибка");
-        elements.resultErrorMessage.textContent = `${errorText(error)}. Проверьте настройки и попробуйте ещё раз.`;
+        elements.resultEmpty.hidden = true;
+        elements.resultErrorMessage.textContent = errorText(error) + (state.result ? " Ниже доступна предыдущая запись." : "");
         elements.resultError.hidden = false;
+        revealResult();
         announce("Не удалось создать аудио.");
       }
     } finally {
@@ -1540,6 +1736,7 @@
     elements.apiError.hidden = true;
     try {
       const next = await api("Connect", key, elements.rememberKey.checked);
+      setProfile("");
       applyState(next);
       elements.apiDialog.close();
       showToast(state.keySaved ? "API подключён, ключ сохранён в системном хранилище." : "API подключён на текущий сеанс.", "success");
@@ -1562,16 +1759,20 @@
   }
 
   async function saveResult(kind) {
-    const method = kind === "audio" ? "SaveAudio" : "SaveTimings";
+    const format = elements.timingFormat.value;
+    const method = kind === "audio" ? "SaveAudio" : format === "json" ? "SaveTimings" : "SaveSubtitles";
     const button = kind === "audio" ? elements.saveAudio : elements.saveTimings;
+    if (button.disabled) return;
     button.disabled = true;
+    if (kind === "timings") elements.timingFormat.disabled = true;
     try {
-      const path = await api(method);
-      if (path) showToast(`${kind === "audio" ? "Аудио" : "Timings"} сохранено: ${path}`, "success");
+      const path = method === "SaveSubtitles" ? await api(method, format) : await api(method);
+      if (path) showToast(`Файл сохранён · ${path}`, "success");
     } catch (error) {
       showToast(`Не удалось сохранить: ${errorText(error)}`, "error");
     } finally {
-      button.disabled = kind === "timings" && !(state.result?.timings?.length);
+      button.disabled = false;
+      if (kind === "timings") elements.timingFormat.disabled = false;
     }
   }
 
@@ -1595,6 +1796,12 @@
     }, true);
 
     elements.source.addEventListener("input", updateCharacterCount);
+    elements.instructions.addEventListener("input", syncInstructions);
+    elements.autoplay.checked = readLocal(AUTOPLAY_KEY) !== "off";
+    elements.autoplay.addEventListener("change", () => {
+      writeLocal(AUTOPLAY_KEY, elements.autoplay.checked ? "" : "off");
+    });
+    elements.copyVoiceId.addEventListener("click", () => copyText(state.voiceId, "ID голоса скопирован"));
     elements.modelSelect.addEventListener("change", () => {
       if (elements.modelSelect.value === "__manual__") {
         state.manualModel = true;
@@ -1660,7 +1867,7 @@
       schedulePreferencesSave();
     });
     elements.wordTiming.addEventListener("change", () => {
-      elements.timingState.textContent = elements.wordTiming.checked ? "Вкл" : "Выкл";
+      syncTimingOption();
       schedulePreferencesSave();
     });
     elements.speedRange.addEventListener("input", () => {
@@ -1669,8 +1876,8 @@
     });
     elements.speedNumber.addEventListener("change", () => {
       const value = Math.min(2, Math.max(0.5, Number(elements.speedNumber.value) || 1));
-      elements.speedNumber.value = String(value);
       elements.speedRange.value = String(value);
+      elements.speedNumber.value = elements.speedRange.value;
       updateRange();
       schedulePreferencesSave();
     });
@@ -1697,6 +1904,14 @@
     elements.retry.addEventListener("click", () => elements.form.requestSubmit());
     elements.saveAudio.addEventListener("click", () => saveResult("audio"));
     elements.saveTimings.addEventListener("click", () => saveResult("timings"));
+    elements.timingFormat.addEventListener("change", () => {
+      elements.saveTimingsLabel.textContent = elements.timingFormat.value === "json" ? "Тайминги" : "Субтитры";
+    });
+    elements.copyTiming.addEventListener("click", () => {
+      const timing = state.selectedTiming;
+      if (timing) copyText(JSON.stringify(timing), "Метка скопирована в JSON");
+    });
+    elements.timingsPanel.addEventListener("toggle", followTimings);
 
     elements.themeToggle.addEventListener("click", cycleTheme);
     const colorScheme = window.matchMedia("(prefers-color-scheme: dark)");
@@ -1721,6 +1936,7 @@
       if (!window.confirm("Удалить API-ключ из приложения и системного хранилища?")) return;
       try {
         await api("ForgetAPIKey");
+        setProfile("");
         state.hasApiKey = false;
         state.keySaved = false;
         closeVoiceLibrary();
@@ -1734,8 +1950,26 @@
     });
 
     elements.closeVoiceDialog.addEventListener("click", closeVoiceLibrary);
+    elements.profileId.addEventListener("input", () => {
+      elements.profileId.removeAttribute("aria-invalid");
+      updateProfileHint();
+    });
+    elements.profileForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const profileId = elements.profileId.value.trim();
+      if (!profileId) setProfile("");
+      else state.library.profileId = profileId;
+      loadLibrary(1, false);
+    });
+    elements.libraryRetry.addEventListener("click", () => loadLibrary(1, false));
+    elements.libraryReset.addEventListener("click", () => {
+      elements.librarySearch.value = "";
+      elements.clearVoiceFilters.click();
+      elements.librarySearch.focus();
+    });
     elements.librarySearch.addEventListener("input", () => {
       window.clearTimeout(state.searchTimer);
+      state.library.hasMore = false;
       state.searchTimer = window.setTimeout(() => loadLibrary(1, false), 350);
     });
     elements.librarySearch.addEventListener("keydown", (event) => {
@@ -1835,18 +2069,20 @@
     });
 
     elements.audio.addEventListener("play", () => {
+      followTimings();
       setIcon(elements.playerToggleIcon, "#icon-pause");
       elements.playerToggle.setAttribute("aria-label", "Поставить аудио на паузу");
     });
     elements.audio.addEventListener("pause", () => {
+      window.cancelAnimationFrame(state.timingFrame);
       setIcon(elements.playerToggleIcon, "#icon-play");
       elements.playerToggle.setAttribute("aria-label", "Воспроизвести аудио");
     });
     elements.audio.addEventListener("ended", () => {
       setIcon(elements.playerToggleIcon, "#icon-play");
       elements.playerToggle.setAttribute("aria-label", "Воспроизвести аудио с начала");
-      elements.timingPosition.textContent = "Воспроизведение завершено.";
       setActiveTiming(-1);
+      if (!state.selectedTiming) elements.timingPosition.textContent = "Воспроизведение завершено.";
     });
     elements.audio.addEventListener("waiting", () => {
       elements.playerToggle.setAttribute("aria-busy", "true");
@@ -1886,10 +2122,20 @@
       updateActiveTiming();
     });
 
-    elements.apiDialog.addEventListener("toggle", syncDialogLock);
+    elements.apiDialog.addEventListener("toggle", () => {
+      syncDialogLock();
+      if (!elements.apiDialog.open) {
+        elements.apiKey.value = "";
+        state.library.pendingScope = "";
+      }
+    });
     elements.voiceDialog.addEventListener("toggle", () => {
       syncDialogLock();
       if (!elements.voiceDialog.open) {
+        window.clearTimeout(state.searchTimer);
+        state.library.request += 1;
+        state.library.loading = false;
+        state.library.hasMore = false;
         pauseVoicePreview();
         state.library.target = null;
         if (elements.cloneDialog.open) elements.cloneDialog.close();
@@ -1932,6 +2178,7 @@
   function syncDialogLock() {
     const open = elements.apiDialog.open || elements.voiceDialog.open || elements.cloneDialog.open;
     document.documentElement.classList.toggle("dialog-open", open);
+    if (elements.toastRegion.closest("dialog:not([open])")) elements.toastRegion.replaceChildren();
   }
 
   async function init() {

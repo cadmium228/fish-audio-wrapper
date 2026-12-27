@@ -71,7 +71,6 @@ const mockBackend = `
       const sources = filter?.sources || [];
       let pool = scope === "public" ? voices.filter(v => v.state === "trained") : voices;
       if (scope === "liked") pool = pool.filter(v => ["voice-1", "voice-2", "voice-5"].includes(v.id));
-      if (scope === "bookmarked") pool = pool.filter(v => ["voice-1", "voice-3"].includes(v.id));
       pool = pool.filter(v => !query || [v.title, v.description, ...(v.tags || [])].join(" ").toLowerCase().includes(query));
       pool = pool.filter(v => languages.every(language => v.languages.includes(language)));
       pool = pool.filter(v => tags.every(tag => (v.tags || []).includes(tag)));
@@ -130,7 +129,8 @@ const mockBackend = `
     }),
     CancelGeneration: async () => { if (generationCancel) generationCancel(); },
     SaveAudio: async () => "D:\\mock\\fish-audio.wav",
-    SaveTimings: async () => "D:\\mock\\timings.json"
+    SaveTimings: async () => "D:\\mock\\timings.json",
+    SaveSubtitles: async format => "D:\\mock\\timings." + format
   } } };
 })();
 `

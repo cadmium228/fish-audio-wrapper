@@ -2,13 +2,18 @@ package fishaudio
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// ErrProfileRequired means the key cannot identify a profile for public likes.
+var ErrProfileRequired = errors.New("Укажите ID или ссылку на профиль Fish Audio")
 
 type rawVoice struct {
 	ID          string   `json:"_id"`
@@ -68,6 +73,8 @@ func (c *Client) SearchVoices(ctx context.Context, filter VoiceFilter) (VoicePag
 	}
 
 	path := "/model/web"
+	liked := scope == "liked" || scope == "likes"
+	var profileID string
 	switch scope {
 	case "public", "explore":
 		values.Set("sort_by", "score")
@@ -84,31 +91,46 @@ func (c *Client) SearchVoices(ctx context.Context, filter VoiceFilter) (VoicePag
 			}
 		}
 		values.Del("source")
-	default:
-		userID, err := c.currentUserID(ctx)
+	case "liked", "likes", "bookmarked", "bookmarks", "marked":
+		var userID string
+		var err error
+		if liked && strings.TrimSpace(filter.ProfileID) != "" {
+			userID, err = parseProfileID(filter.ProfileID)
+		} else {
+			userID, err = c.currentUserID(ctx)
+		}
 		if err != nil {
 			return VoicePage{}, err
 		}
-		switch scope {
-		case "liked", "likes":
-			path = "/user/" + url.PathEscape(userID) + "/likes"
-		case "bookmarked", "bookmarks", "marked":
-			path = "/user/" + url.PathEscape(userID) + "/marks"
-		default:
-			return VoicePage{}, fmt.Errorf("fishaudio: unsupported voice scope %q", filter.Scope)
+		// A pasted key can have the same shape as a profile ID. Never put
+		// the configured key into the public URL or return it to the UI.
+		c.mu.RLock()
+		isKey := strings.EqualFold(userID, c.apiKey)
+		c.mu.RUnlock()
+		if isKey {
+			return VoicePage{}, ErrProfileRequired
+		}
+		path = "/user/" + url.PathEscape(userID)
+		if liked {
+			profileID = userID
+			path += "/likes"
+		} else {
+			path += "/marks"
 		}
 		// These account endpoints only paginate; filtering is applied locally.
 		values.Del("title")
 		values.Del("language")
 		values.Del("tag")
+	default:
+		return VoicePage{}, fmt.Errorf("fishaudio: unsupported voice scope %q", filter.Scope)
 	}
 
-	payload, err := c.fetchRawVoicePage(ctx, path, values)
+	payload, err := c.fetchRawVoicePage(ctx, path, values, liked)
 	if err != nil {
 		return VoicePage{}, err
 	}
 
-	result := VoicePage{Items: make([]Voice, 0, len(payload.Items)), Total: payload.Total}
+	result := VoicePage{Items: make([]Voice, 0, len(payload.Items)), Total: payload.Total, ProfileID: profileID}
 	for _, item := range payload.Items {
 		voice, ok := voiceFromRaw(item)
 		if !ok {
@@ -130,16 +152,28 @@ func (c *Client) SearchVoices(ctx context.Context, filter VoiceFilter) (VoicePag
 	return result, nil
 }
 
-func (c *Client) fetchRawVoicePage(ctx context.Context, path string, values url.Values) (rawVoicePage, error) {
+func (c *Client) fetchRawVoicePage(ctx context.Context, path string, values url.Values, publicLikes bool) (rawVoicePage, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, path+"?"+values.Encode(), nil)
 	if err != nil {
 		return rawVoicePage{}, err
+	}
+	if publicLikes {
+		// This public web endpoint does not accept an API key as a web session.
+		req.Header.Del("Authorization")
 	}
 	resp, err := c.do(req)
 	if err != nil {
 		return rawVoicePage{}, err
 	}
 	defer resp.Body.Close()
+	if publicLikes {
+		switch resp.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return rawVoicePage{}, fmt.Errorf("Лайки этого профиля недоступны публично (HTTP %d). Проверьте профиль и настройки доступа в Fish Audio", resp.StatusCode)
+		case http.StatusNotFound:
+			return rawVoicePage{}, errors.New("Профиль или его список лайков не найден. Проверьте ID профиля Fish Audio")
+		}
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return rawVoicePage{}, c.responseError(req, resp)
 	}
@@ -244,6 +278,31 @@ func (c *Client) officialAuthorID(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("fishaudio: default voices return no author")
 }
 
+// parseProfileID accepts only a Fish Audio profile ID or a link to one.
+// Never follow a supplied URL or put its query parameters in a request.
+func parseProfileID(raw string) (string, error) {
+	id := strings.TrimSpace(raw)
+	if strings.Contains(id, "://") {
+		u, err := url.Parse(id)
+		if err != nil || u.Scheme != "https" || u.User != nil ||
+			(!strings.EqualFold(u.Host, "fish.audio") && !strings.EqualFold(u.Host, "www.fish.audio")) {
+			return "", ErrProfileRequired
+		}
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(parts) < 2 || parts[len(parts)-2] != "u" {
+			return "", ErrProfileRequired
+		}
+		id = parts[len(parts)-1]
+	}
+	if len(id) != 32 {
+		return "", ErrProfileRequired
+	}
+	if _, err := hex.DecodeString(id); err != nil {
+		return "", ErrProfileRequired
+	}
+	return strings.ToLower(id), nil
+}
+
 func (c *Client) currentUserID(ctx context.Context) (string, error) {
 	c.mu.RLock()
 	cached := c.userID
@@ -251,35 +310,73 @@ func (c *Client) currentUserID(ctx context.Context) (string, error) {
 	if cached != "" {
 		return cached, nil
 	}
-	req, err := c.newRequest(ctx, http.MethodGet, "/user/self", nil)
+	// /user/self expects a browser session. Neither an API key ID nor a
+	// team ID represents a public profile.
+	req, err := c.newRequest(ctx, http.MethodGet, "/wallet/self/api-credit", nil)
 	if err != nil {
 		return "", err
 	}
+	if req.Header.Get("Authorization") == "" {
+		return "", ErrProfileRequired
+	}
+	id, err := c.walletProfile(req)
+	if errors.Is(err, ErrProfileRequired) {
+		id, err = c.workspaceAuthor(ctx)
+	}
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if req.Header.Get("Authorization") != "Bearer "+c.apiKey {
+		return "", errors.New("API-ключ изменился. Обновите список голосов")
+	}
+	c.userID = id
+	return id, nil
+}
+
+func (c *Client) walletProfile(req *http.Request) (string, error) {
 	resp, err := c.do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", c.responseError(req, resp)
+		return "", ErrProfileRequired
 	}
 	body, err := readLimited(resp.Body, maxJSONBytes)
 	if err != nil {
 		return "", fmt.Errorf("fishaudio: read current user: %w", c.redactError(err))
 	}
-	var user struct {
-		ID string `json:"_id"`
+	var wallet struct {
+		UserID string `json:"user_id"`
 	}
-	if err := json.Unmarshal(body, &user); err != nil {
-		return "", fmt.Errorf("fishaudio: decode current user: %w", err)
+	if err := json.Unmarshal(body, &wallet); err != nil {
+		return "", fmt.Errorf("Не удалось прочитать профиль из ответа Fish Audio. %w", ErrProfileRequired)
 	}
-	if user.ID == "" {
-		return "", fmt.Errorf("fishaudio: current user response has no _id")
+	return parseProfileID(wallet.UserID)
+}
+
+// A restricted key may only list its own models. Do not arbitrarily pick
+// the first voice of a shared workspace or infer a user from a partial page.
+func (c *Client) workspaceAuthor(ctx context.Context) (string, error) {
+	page, err := c.SearchVoices(ctx, VoiceFilter{Scope: "mine", PageSize: 100})
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", ErrProfileRequired
 	}
-	c.mu.Lock()
-	c.userID = user.ID
-	c.mu.Unlock()
-	return user.ID, nil
+	if len(page.Items) == 0 || page.HasMore || page.Total > len(page.Items) {
+		return "", ErrProfileRequired
+	}
+	id := page.Items[0].AuthorID
+	for _, v := range page.Items[1:] {
+		if v.AuthorID != id {
+			return "", ErrProfileRequired
+		}
+	}
+	return parseProfileID(id)
 }
 
 func (c *Client) VoiceLanguages(ctx context.Context) ([]string, error) {

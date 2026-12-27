@@ -15,6 +15,12 @@ import (
 
 const maxConfigSize = 4 << 20
 
+// The desktop app and CLI share a single entry in the system keyring.
+const (
+	CredentialService = "fish-audio-wrapper"
+	CredentialAccount = "api-key"
+)
+
 type Speaker struct {
 	ID         string `json:"id"`
 	Title      string `json:"title"`

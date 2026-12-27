@@ -3,6 +3,7 @@ package fishaudio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -107,19 +108,29 @@ func TestSearchVoicesMineUsesSelf(t *testing.T) {
 }
 
 func TestSearchVoicesLikedAndBookmarked(t *testing.T) {
+	const id = "0c4f2a9e7d1b4e8f9a6c3b5d2e7f1a08"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/user/self":
-			writeVoiceJSON(t, w, `{"_id":"user-1"}`)
-		case "/user/user-1/likes":
+		case "/wallet/self/api-credit":
 			if r.Header.Get("Authorization") != "Bearer key" {
 				t.Errorf("missing auth")
+			}
+			writeVoiceJSON(t, w, `{"_id":"wallet","team_id":"team","user_id":"`+id+`"}`)
+		case "/user/" + id + "/likes":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("API key sent to public likes endpoint")
+			}
+			if r.URL.RawQuery != "page_number=1&page_size=30" {
+				t.Errorf("unexpected likes query %s", r.URL.RawQuery)
 			}
 			writeVoiceJSON(t, w, `{"total":2,"items":[
 				{"_id":"liked-1","type":"tts","state":"trained","title":"Calm","languages":["ru"],"tags":["female","narration"]},
 				{"_id":"liked-2","type":"tts","state":"trained","title":"Loud","languages":["en"],"tags":["male"]}
 			]}`)
-		case "/user/user-1/marks":
+		case "/user/" + id + "/marks":
+			if r.Header.Get("Authorization") != "Bearer key" {
+				t.Errorf("missing auth")
+			}
 			writeVoiceJSON(t, w, `{"total":1,"items":[{"_id":"marked-1","type":"tts","state":"trained","title":"Marked"}]}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -135,7 +146,7 @@ func TestSearchVoicesLikedAndBookmarked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("liked SearchVoices: %v", err)
 	}
-	if len(liked.Items) != 1 || liked.Items[0].ID != "liked-1" {
+	if liked.ProfileID != id || len(liked.Items) != 1 || liked.Items[0].ID != "liked-1" {
 		t.Fatalf("liked items = %#v", liked.Items)
 	}
 	bookmarked, err := client.SearchVoices(context.Background(), VoiceFilter{Scope: "bookmarked", Page: 1})
@@ -144,6 +155,147 @@ func TestSearchVoicesLikedAndBookmarked(t *testing.T) {
 	}
 	if len(bookmarked.Items) != 1 || bookmarked.Items[0].ID != "marked-1" {
 		t.Fatalf("bookmarked items = %#v", bookmarked.Items)
+	}
+}
+
+func TestLikesRestrictedKeyAndManualProfile(t *testing.T) {
+	const id = "0c4f2a9e7d1b4e8f9a6c3b5d2e7f1a08"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/wallet/self/api-credit":
+			if r.Header.Get("Authorization") != "Bearer scoped" {
+				t.Error("unexpected wallet request")
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			writeVoiceJSON(t, w, `{"message":"Invalid token"}`)
+		case "/model":
+			if r.URL.Query().Get("self") != "true" || r.Header.Get("Authorization") != "Bearer scoped" {
+				t.Error("expected authenticated workspace models")
+			}
+			writeVoiceJSON(t, w, `{"total":0,"items":[]}`)
+		case "/user/" + id + "/likes":
+			if r.Header.Get("Authorization") != "" || r.URL.RawQuery != "page_number=2&page_size=10" {
+				t.Error("unexpected credentials or query on public request")
+			}
+			writeVoiceJSON(t, w, `{"total":11,"items":[{"_id":"liked-11"}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, nil)
+	filter := VoiceFilter{Scope: "liked", Page: 2, PageSize: 10}
+	for _, key := range []string{"scoped", ""} {
+		client.SetAPIKey(key)
+		if _, err := client.SearchVoices(context.Background(), filter); !errors.Is(err, ErrProfileRequired) {
+			t.Fatalf("expected actionable profile error, got %v", err)
+		}
+		explicit := filter
+		explicit.ProfileID = "https://fish.audio/u/" + id + "/?ref=private#likes"
+		page, err := client.SearchVoices(context.Background(), explicit)
+		if err != nil || page.ProfileID != id || len(page.Items) != 1 || page.Items[0].ID != "liked-11" {
+			t.Fatalf("manual profile: page=%#v error=%v", page, err)
+		}
+	}
+	for _, invalid := range []string{"../self", "https://other.example/u/" + id, "https://fish.audio/m/" + id} {
+		filter.ProfileID = invalid
+		if _, err := client.SearchVoices(context.Background(), filter); !errors.Is(err, ErrProfileRequired) {
+			t.Fatalf("invalid profile %q: %v", invalid, err)
+		}
+	}
+	client.SetAPIKey(id)
+	filter.ProfileID = id
+	if _, err := client.SearchVoices(context.Background(), filter); !errors.Is(err, ErrProfileRequired) {
+		t.Fatalf("accepted active key as profile ID: %v", err)
+	}
+}
+
+func TestLikesIdentityFollowsAPIKey(t *testing.T) {
+	const first = "11111111111111111111111111111111"
+	const second = "22222222222222222222222222222222"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/wallet/self/api-credit":
+			switch r.Header.Get("Authorization") {
+			case "Bearer key1":
+				writeVoiceJSON(t, w, `{"user_id":"`+first+`"}`)
+			case "Bearer key2":
+				writeVoiceJSON(t, w, `{"user_id":"`+second+`"}`)
+			default:
+				writeVoiceJSON(t, w, `{"_id":"`+first+`"}`)
+			}
+		case "/model":
+			writeVoiceJSON(t, w, `{"total":0,"items":[]}`)
+		case "/user/" + first + "/likes":
+			writeVoiceJSON(t, w, `{"total":0,"items":[]}`)
+		case "/user/" + second + "/likes":
+			w.WriteHeader(http.StatusForbidden)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, nil)
+	filter := VoiceFilter{Scope: "liked"}
+	client.SetAPIKey("key1")
+	if page, err := client.SearchVoices(context.Background(), filter); err != nil || page.ProfileID != first {
+		t.Fatalf("first profile: page=%#v error=%v", page, err)
+	}
+	client.SetAPIKey("key2")
+	if _, err := client.SearchVoices(context.Background(), filter); err == nil || errors.Is(err, ErrProfileRequired) {
+		t.Fatalf("expected private likes error, got %v", err)
+	}
+	client.SetAPIKey("key3")
+	if _, err := client.SearchVoices(context.Background(), filter); !errors.Is(err, ErrProfileRequired) {
+		t.Fatalf("accepted wallet ID in place of user ID: %v", err)
+	}
+}
+
+func TestLikesWorkspaceAuthor(t *testing.T) {
+	const author = "0c4f2a9e7d1b4e8f9a6c3b5d2e7f1a08"
+	const one = `{"_id":"a","author":{"_id":"` + author + `"}}`
+	const two = `{"_id":"b","author":{"_id":"` + author + `"}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/wallet/self/api-credit":
+			writeVoiceJSON(t, w, `{"user_id":"self"}`)
+		case "/model":
+			if r.URL.Query().Get("self") != "true" {
+				t.Error("must use own models only")
+			}
+			switch r.Header.Get("Authorization") {
+			case "Bearer single":
+				writeVoiceJSON(t, w, `{"total":2,"items":[`+one+`,`+two+`]}`)
+			case "Bearer partial":
+				writeVoiceJSON(t, w, `{"total":3,"has_more":true,"items":[`+one+`]}`)
+			case "Bearer shared":
+				writeVoiceJSON(t, w, `{"total":2,"items":[`+one+`,{"_id":"b","author":{"_id":"11111111111111111111111111111111"}}]}`)
+			default:
+				t.Error("expected authenticated lookup")
+			}
+		case "/user/" + author + "/likes":
+			if r.Header.Get("Authorization") != "" {
+				t.Error("public likes must omit credentials")
+			}
+			writeVoiceJSON(t, w, `{"total":1,"items":[{"_id":"liked"}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	c := NewClient(server.URL, nil)
+	c.SetAPIKey("single")
+	filter := VoiceFilter{Scope: "liked"}
+	if p, err := c.SearchVoices(context.Background(), filter); err != nil || len(p.Items) != 1 || p.ProfileID != author {
+		t.Fatalf("workspace likes: %+v, %v", p, err)
+	}
+	for _, key := range []string{"partial", "shared"} {
+		c.SetAPIKey(key)
+		if _, err := c.SearchVoices(context.Background(), filter); !errors.Is(err, ErrProfileRequired) {
+			t.Errorf("expected manual profile for %s: %v", key, err)
+		}
 	}
 }
 

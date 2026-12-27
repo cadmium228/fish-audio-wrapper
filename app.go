@@ -4,26 +4,24 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cadmium228/fish-audio-wrapper/internal/fishaudio"
 	"github.com/cadmium228/fish-audio-wrapper/internal/settings"
+	"github.com/cadmium228/fish-audio-wrapper/internal/timeline"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/zalando/go-keyring"
 )
 
 const (
-	credentialService   = "fish-audio-wrapper"
-	credentialAccount   = "api-key"
+	credentialService   = settings.CredentialService
+	credentialAccount   = settings.CredentialAccount
 	maxCloneFiles       = 20
 	maxCloneSampleBytes = 25 << 20
 	maxCloneUploadBytes = 80 << 20
@@ -51,8 +49,6 @@ type approvedSample struct {
 	ContentType string
 	Size        int64
 }
-
-var speakerTagPattern = regexp.MustCompile(`<\|speaker:(\d+)\|>`)
 
 type credentialStore interface {
 	Get(service, user string) (string, error)
@@ -445,30 +441,11 @@ func (a *App) Generate(request GenerationInput) (fishaudio.Result, error) {
 
 	voiceIDs := make([]string, 0, len(request.Speakers))
 	if request.MultiSpeaker {
-		if len(request.Speakers) < 2 {
-			return fishaudio.Result{}, fmt.Errorf("для нескольких спикеров выберите минимум два голоса")
+		for _, speaker := range request.Speakers {
+			voiceIDs = append(voiceIDs, strings.TrimSpace(speaker.ID))
 		}
-		seen := make(map[string]struct{}, len(request.Speakers))
-		for index, speaker := range request.Speakers {
-			id := strings.TrimSpace(speaker.ID)
-			if id == "" {
-				return fishaudio.Result{}, fmt.Errorf("выберите голос для спикера %d", index+1)
-			}
-			if _, exists := seen[id]; exists {
-				return fishaudio.Result{}, fmt.Errorf("один голос нельзя назначить нескольким спикерам")
-			}
-			seen[id] = struct{}{}
-			voiceIDs = append(voiceIDs, id)
-		}
-		matches := speakerTagPattern.FindAllStringSubmatch(request.Text, -1)
-		if len(matches) == 0 {
-			return fishaudio.Result{}, fmt.Errorf("разметьте реплики тегами <|speaker:N|>")
-		}
-		for _, match := range matches {
-			index, err := strconv.Atoi(match[1])
-			if err != nil || index < 0 || index >= len(request.Speakers) {
-				return fishaudio.Result{}, fmt.Errorf("в тексте используется спикер %s, но такой голос не настроен", match[1])
-			}
+		if err := fishaudio.ValidateSpeakers(request.Text, voiceIDs); err != nil {
+			return fishaudio.Result{}, err
 		}
 	}
 	if err := a.SavePreferences(settings.Preferences{
@@ -556,34 +533,36 @@ func (a *App) SaveAudio() (string, error) {
 }
 
 func (a *App) SaveTimings() (string, error) {
+	return a.saveTimeline("json")
+}
+
+func (a *App) SaveSubtitles(format string) (string, error) {
+	if format != "srt" && format != "vtt" {
+		return "", fmt.Errorf("выберите SRT или WebVTT")
+	}
+	return a.saveTimeline(format)
+}
+
+func (a *App) saveTimeline(format string) (string, error) {
 	a.mu.RLock()
 	result := a.lastResult
 	a.mu.RUnlock()
-	if len(result.Timings) == 0 {
-		return "", fmt.Errorf("у текущего результата нет word timing")
-	}
-
-	payload := struct {
-		Duration *float64               `json:"duration"`
-		Segments []fishaudio.WordTiming `json:"segments"`
-	}{Duration: result.Duration, Segments: result.Timings}
-	encoded, err := json.MarshalIndent(payload, "", "  ")
+	encoded, err := timeline.Encode(result, format)
 	if err != nil {
 		return "", err
 	}
-	encoded = append(encoded, '\n')
 
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:                "Сохранить Word Timing",
-		DefaultFilename:      "fish-audio-timings.json",
+		Title:                "Сохранить тайминги",
+		DefaultFilename:      "fish-audio-timings." + format,
 		CanCreateDirectories: true,
-		Filters:              []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+		Filters:              []runtime.FileFilter{{DisplayName: strings.ToUpper(format) + " (*." + format + ")", Pattern: "*." + format}},
 	})
 	if err != nil || path == "" {
 		return path, err
 	}
 	if err := os.WriteFile(path, encoded, 0o600); err != nil {
-		return "", fmt.Errorf("записать timings: %w", err)
+		return "", fmt.Errorf("записать тайминги: %w", err)
 	}
 	return path, nil
 }

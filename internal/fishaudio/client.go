@@ -52,6 +52,7 @@ type Voice struct {
 
 type VoiceFilter struct {
 	Scope     string   `json:"scope"`
+	ProfileID string   `json:"profileId,omitempty"` // Fish Audio profile ID or URL for public likes
 	Query     string   `json:"query"`
 	Page      int      `json:"page"`
 	PageSize  int      `json:"pageSize"`
@@ -76,9 +77,10 @@ type CloneRequest struct {
 
 // VoicePage contains one page of voices and the API's unfiltered total.
 type VoicePage struct {
-	Items   []Voice `json:"items"`
-	Total   int     `json:"total"`
-	HasMore bool    `json:"hasMore"`
+	Items     []Voice `json:"items"`
+	Total     int     `json:"total"`
+	HasMore   bool    `json:"hasMore"`
+	ProfileID string  `json:"profileId,omitempty"`
 }
 
 // WordTiming locates a word or normalized text segment in the generated audio.

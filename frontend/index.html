@@ -41,8 +41,8 @@
     <symbol id="icon-download" viewBox="0 0 24 24">
       <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/>
     </symbol>
-    <symbol id="icon-file-json" viewBox="0 0 24 24">
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13c-1 0-1 1-1 2s0 2-1 2m5-4c1 0 1 1 1 2s0 2 1 2m3-4v4"/>
+    <symbol id="icon-copy" viewBox="0 0 24 24">
+      <rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
     </symbol>
     <symbol id="icon-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="icon-eye" viewBox="0 0 24 24">
@@ -125,7 +125,7 @@
           <span class="status-dot" aria-hidden="true"></span>
           <span id="connection-label">Ключ не добавлен</span>
         </div>
-        <button class="button button-secondary button-compact" id="open-api-dialog" type="button" data-requires-backend>
+        <button class="button button-secondary button-compact" id="open-api-dialog" type="button" aria-label="API-ключ" data-requires-backend>
           <svg class="icon" aria-hidden="true"><use href="#icon-key"/></svg>
           <span>API-ключ</span>
         </button>
@@ -134,14 +134,6 @@
   </header>
 
   <main id="main" class="workspace" tabindex="-1">
-    <section class="workspace-heading" aria-labelledby="page-title">
-      <div>
-        <h1 id="page-title">Синтез речи</h1>
-        <p>Текст, голос и точная подача через Fish Audio.</p>
-      </div>
-      <span class="local-note">Без автовоспроизведения</span>
-    </section>
-
     <section class="bridge-error" id="bridge-error" role="alert" hidden>
       <svg class="icon" aria-hidden="true"><use href="#icon-alert"/></svg>
       <div>
@@ -150,18 +142,18 @@
       </div>
     </section>
 
-    <form id="generate-form" novalidate>
-      <div class="composer-grid">
+    <div class="composer-grid">
+      <form id="generate-form" novalidate>
         <section class="panel composer-panel" aria-labelledby="composer-title">
           <div class="panel-heading">
-            <h2 id="composer-title"><label for="source-text">Текст для озвучки</label></h2>
+            <h1 id="composer-title"><label for="source-text">Текст для озвучки</label></h1>
             <span class="character-count num" id="character-count">0 символов</span>
           </div>
           <div class="textarea-wrap">
-            <textarea id="source-text" name="text" rows="10" required aria-describedby="source-hint source-error" placeholder="Введите текст, который нужно озвучить…"></textarea>
+            <textarea id="source-text" name="text" rows="7" required aria-describedby="source-hint source-error" placeholder="Введите текст или вставьте сценарий…"></textarea>
           </div>
           <div class="field-meta">
-            <span class="field-hint" id="source-hint">Ctrl + Enter — создать аудио</span>
+            <span class="field-hint" id="source-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> для генерации</span>
             <span class="field-error" id="source-error" role="alert" hidden>Введите текст для озвучки.</span>
           </div>
 
@@ -176,7 +168,7 @@
                 <svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg>
                 Инструкции для модели
               </span>
-              <span class="optional-label">Необязательно</span>
+              <span class="optional-label" id="instruction-state">Необязательно</span>
             </summary>
             <div class="instructions-body">
               <label class="field-label" for="instructions">Как читать текст</label>
@@ -186,26 +178,32 @@
           </details>
 
           <div class="composer-actions">
-            <button class="button button-primary button-generate" id="generate-button" type="submit" data-requires-backend>
+            <button class="button button-primary button-generate" id="generate-button" type="submit" aria-keyshortcuts="Control+Enter" data-requires-backend>
               <svg class="icon button-icon" aria-hidden="true"><use href="#icon-audio-lines"/></svg>
               <svg class="icon spinner" aria-hidden="true"><use href="#icon-refresh"/></svg>
-              <span>Создать аудио</span>
+              <span id="generate-label">Создать аудио</span>
             </button>
             <button class="button button-secondary" id="cancel-button" type="button" hidden>
               <svg class="icon" aria-hidden="true"><use href="#icon-stop"/></svg>
               <span>Отменить</span>
             </button>
+            <label class="autoplay-option" for="autoplay">
+              <input id="autoplay" type="checkbox" checked>
+              Слушать сразу
+            </label>
           </div>
         </section>
 
         <section class="panel settings-panel" aria-labelledby="settings-title">
           <div class="panel-heading">
-            <h2 id="settings-title">Голос и модель</h2>
-            <span class="settings-caption">Из OpenAPI</span>
+            <h2 id="settings-title">Настройки озвучки</h2>
           </div>
 
-          <div class="field-group">
-            <label class="field-label" for="model-select">Модель</label>
+          <div class="field-group model-group">
+            <div class="field-heading">
+              <label class="field-label" for="model-select">Модель</label>
+              <button class="text-button" id="manual-model-toggle" type="button" aria-expanded="false" aria-controls="manual-model-group">Ввести ID вручную</button>
+            </div>
             <div class="input-with-action">
               <select id="model-select" name="model" required aria-describedby="model-hint model-error">
                 <option value="">Загрузка каталога…</option>
@@ -214,7 +212,6 @@
                 <svg class="icon" aria-hidden="true"><use href="#icon-refresh"/></svg>
               </button>
             </div>
-            <button class="text-button model-manual-toggle" id="manual-model-toggle" type="button" aria-expanded="false" aria-controls="manual-model-group">Ввести ID вручную</button>
             <div class="manual-model-group" id="manual-model-group" hidden>
               <label class="field-label" for="manual-model-input">ID модели</label>
               <input id="manual-model-input" type="text" autocomplete="off" spellcheck="false" placeholder="Например, ID из каталога Fish Audio">
@@ -224,7 +221,12 @@
           </div>
 
           <div class="field-group" id="single-voice-group">
-            <span class="field-label">Голос</span>
+            <div class="field-heading">
+              <span class="field-label">Голос</span>
+              <button class="text-button" id="copy-voice-id" type="button" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>Скопировать ID
+              </button>
+            </div>
             <button class="voice-picker" id="voice-picker" type="button" aria-haspopup="dialog">
               <span class="voice-avatar" id="voice-picker-avatar" aria-hidden="true">
                 <svg class="icon"><use href="#icon-mic"/></svg>
@@ -286,30 +288,36 @@
 
           <label class="toggle-row" for="word-timing">
             <span class="toggle-copy">
-              <strong>Word Timing</strong>
-              <span id="word-timing-description">Начало и конец каждого слова</span>
+              <strong>Тайминги слов</strong>
+              <span id="word-timing-description">Метки JSON и субтитры SRT или VTT</span>
             </span>
             <span class="switch">
-              <input id="word-timing" type="checkbox" role="switch" aria-label="Word Timing" aria-describedby="word-timing-description">
+              <input id="word-timing" type="checkbox" role="switch" aria-label="Тайминги слов" aria-describedby="word-timing-description">
               <span class="switch-track" aria-hidden="true"><span></span></span>
             </span>
             <span class="toggle-state" id="timing-state">Выкл</span>
           </label>
         </section>
-      </div>
-    </form>
+      </form>
 
-    <section class="panel result-panel" aria-labelledby="result-title">
+    <section class="panel result-panel" id="result-panel" aria-labelledby="result-title">
       <div class="panel-heading result-heading">
         <div class="result-title-wrap">
           <h2 id="result-title">Результат</h2>
-          <span class="result-badge" id="result-badge" data-state="empty">Пусто</span>
+          <span class="result-badge" id="result-badge" data-state="empty"></span>
         </div>
-        <div class="result-actions">
-          <button class="button button-secondary button-compact" id="save-timings" type="button" disabled>
-            <svg class="icon" aria-hidden="true"><use href="#icon-file-json"/></svg>
-            <span>Сохранить timings</span>
-          </button>
+        <div class="result-actions" id="result-actions" hidden>
+          <div class="timing-export" id="timing-export" hidden>
+            <select id="timing-format" aria-label="Формат таймингов или субтитров">
+              <option value="json">JSON</option>
+              <option value="srt">SRT</option>
+              <option value="vtt">VTT</option>
+            </select>
+            <button class="button button-secondary button-compact" id="save-timings" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>
+              <span id="save-timings-label">Тайминги</span>
+            </button>
+          </div>
           <button class="button button-secondary button-compact" id="save-audio" type="button" disabled>
             <svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>
             <span>Сохранить аудио</span>
@@ -329,8 +337,8 @@
       <div class="result-empty" id="result-empty">
         <svg class="icon" aria-hidden="true"><use href="#icon-audio-lines"/></svg>
         <div>
-          <strong>Здесь появится готовое аудио</strong>
-          <p>Настройте голос и нажмите «Создать аудио».</p>
+          <strong>Здесь появится плеер</strong>
+          <p id="result-empty-hint">Включите тайминги слов, если нужны субтитры.</p>
         </div>
       </div>
 
@@ -366,17 +374,23 @@
         <summary>
           <span>
             <svg class="icon" aria-hidden="true"><use href="#icon-clock"/></svg>
-            <span id="timings-title">Word Timing</span>
+            <span id="timings-title">Тайминги слов</span>
           </span>
           <svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg>
         </summary>
         <div class="timings-content">
-          <p class="field-hint">Нажмите на слово, чтобы озвучить его с начала. Время указано в секундах.</p>
+          <p class="field-hint">Нажмите на слово, чтобы начать с него воспроизведение.</p>
           <div class="timing-words" id="timing-words"></div>
-          <p class="timing-position num" id="timing-position">Выберите слово или запустите воспроизведение.</p>
+          <div class="timing-tools">
+            <p class="timing-position num" id="timing-position">Выберите слово или запустите воспроизведение.</p>
+            <button class="text-button" id="copy-timing" type="button" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#icon-copy"/></svg>Скопировать метку
+            </button>
+          </div>
         </div>
       </details>
     </section>
+    </div>
 
     <p class="privacy-note">Текст и настройки генерации отправляются только в Fish Audio. Текст черновика не сохраняется на диск.</p>
   </main>
@@ -386,7 +400,7 @@
       <div class="dialog-heading">
         <div>
           <h2 id="api-title">Подключение к Fish Audio</h2>
-          <p>Ключ нужен для библиотеки голосов и генерации.</p>
+          <p>Для озвучки и клонирования нужен ключ. Общедоступные голоса можно слушать без него.</p>
         </div>
         <button class="icon-button" id="close-api-dialog" type="button" aria-label="Закрыть настройки API">
           <svg class="icon" aria-hidden="true"><use href="#icon-x"/></svg>
@@ -441,8 +455,17 @@
         <button class="scope-chip" type="button" data-library-scope="public" aria-pressed="true">Обзор</button>
         <button class="scope-chip" type="button" data-library-scope="mine" aria-pressed="false">Мои</button>
         <button class="scope-chip" type="button" data-library-scope="liked" aria-pressed="false">Лайки</button>
-        <button class="scope-chip" type="button" data-library-scope="bookmarked" aria-pressed="false">Закладки</button>
+        <button class="text-button" id="library-default" type="button" hidden>Голос по умолчанию</button>
       </div>
+
+      <form class="profile-form" id="profile-form" hidden>
+        <label class="field-label" for="profile-id">Профиль Fish Audio</label>
+        <div class="input-with-action">
+          <input id="profile-id" type="text" autocomplete="off" spellcheck="false" aria-describedby="profile-hint" placeholder="Ссылка на профиль или ID">
+          <button class="button button-secondary button-compact" type="submit">Показать</button>
+        </div>
+        <p class="field-hint" id="profile-hint">Оставьте поле пустым для автоматического поиска профиля.</p>
+      </form>
 
       <div class="library-toolbar">
         <div class="input-with-icon library-search">
@@ -521,6 +544,7 @@
 
       <div class="library-status">
         <span id="library-status" role="status">Загружаем библиотеку…</span>
+        <button class="text-button" id="library-reset" type="button" hidden>Сбросить поиск и фильтры</button>
       </div>
 
       <div class="voice-grid" id="voice-grid" role="list"></div>
@@ -530,12 +554,10 @@
         <div>
           <strong id="library-state-title">Здесь появятся голоса</strong>
           <p id="library-state-text">Найдите голос или обновите библиотеку.</p>
+          <button class="text-button" id="library-retry" type="button" hidden>Повторить</button>
         </div>
       </div>
 
-      <div class="library-footer">
-        <button class="button button-secondary button-compact" id="library-default" type="button" hidden>Голос по умолчанию</button>
-      </div>
       <audio id="voice-preview-audio" class="audio-element" preload="none"></audio>
     </div>
   </dialog>
